@@ -1,0 +1,56 @@
+#pragma once
+// Board and application configuration. One place for pins and defaults.
+
+#include <stddef.h>
+#include <stdint.h>
+
+// ---------------------------------------------------------------------------
+// FC link (MAVLink 2)
+// ---------------------------------------------------------------------------
+#if defined(FC_LINK_SITL)
+// SITL test: UART0 = the "COM" USB port of the board (USB-UART bridge chip).
+constexpr uint8_t FC_UART_NUM = 0;
+constexpr uint8_t FC_RX_PIN = 44;
+constexpr uint8_t FC_TX_PIN = 43;
+#else
+// Normal: UART1. FC TX -> GPIO18, FC RX <- GPIO17.
+constexpr uint8_t FC_UART_NUM = 1;
+constexpr uint8_t FC_RX_PIN = 18;
+constexpr uint8_t FC_TX_PIN = 17;
+#endif
+
+constexpr uint32_t FC_BAUD = 57600;
+constexpr size_t FC_RX_BUFFER_SIZE = 4096;
+
+// ---------------------------------------------------------------------------
+// Storage (labels must match partitions/16mb_logs.csv)
+// ---------------------------------------------------------------------------
+constexpr const char* LOGS_PARTITION = "logs";
+constexpr const char* LOGS_BASE_PATH = "/logs";
+constexpr uint8_t LOGS_MAX_OPEN_FILES = 10;
+
+constexpr const char* WWW_PARTITION = "www";
+constexpr const char* WWW_BASE_PATH = "/www";
+constexpr uint8_t WWW_MAX_OPEN_FILES = 5;
+
+// ---------------------------------------------------------------------------
+// Frame transport: FC link task -> sinks
+// ---------------------------------------------------------------------------
+constexpr size_t FRAME_QUEUE_DEPTH = 64;
+
+// ---------------------------------------------------------------------------
+// Tasks: stack (bytes), priority, core
+// ---------------------------------------------------------------------------
+constexpr uint32_t FC_LINK_TASK_STACK = 4096;
+constexpr uint8_t FC_LINK_TASK_PRIO = 5;
+constexpr uint8_t FC_LINK_TASK_CORE = 1;
+
+constexpr uint32_t LOG_TASK_STACK = 8192;
+constexpr uint8_t LOG_TASK_PRIO = 3;
+constexpr uint8_t LOG_TASK_CORE = 0;
+constexpr uint32_t LOG_TASK_PERIOD_MS = 10;
+
+// ---------------------------------------------------------------------------
+// Other pins
+// ---------------------------------------------------------------------------
+constexpr uint8_t BOOT_BUTTON_PIN = 0;

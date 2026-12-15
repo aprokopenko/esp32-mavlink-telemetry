@@ -1,0 +1,9 @@
+# ESP32-S3 16 MB, no OTA.
+# uploadfs writes the LAST data partition with subtype spiffs/fat/littlefs.
+# Keep "www" last, so that uploadfs does not erase the logs.
+# Name,    Type, SubType,  Offset,   Size,     Flags
+nvs,       data, nvs,      0x9000,   0x5000,
+app0,      app,  factory,  0x10000,  0x400000,
+logs,      data, spiffs,   0x410000, 0xAE0000,
+www,       data, spiffs,   0xEF0000, 0x100000,
+coredump,  data, coredump, 0xFF0000, 0x10000,

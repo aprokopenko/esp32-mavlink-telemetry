@@ -1,0 +1,10 @@
+{
+  "name": "mavlink_logs",
+  "version": "0.1.0",
+  "description": "Pure C++ core of the MAVLink logger. No Arduino code: it builds and runs on the PC (pio test -e native).",
+  "frameworks": "*",
+  "platforms": "*",
+  "dependencies": {
+    "okalachev/MAVLink": "^2.0.36"
+  }
+}
