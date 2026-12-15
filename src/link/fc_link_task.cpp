@@ -10,7 +10,7 @@ namespace {
 
 struct TaskArgs {
   ByteLink* link;
-  FrameQueue* frames;
+  FrameStream* frames;
   TelemetryStore* store;
 };
 TaskArgs s_args;
@@ -18,20 +18,20 @@ TaskArgs s_args;
 MavParser s_parser;
 
 // Prints the counters of the last period (difference of two snapshots).
-void report(const ParserStats& now, const ParserStats& prev, uint32_t queueDrops) {
-  log_i("link: bytes %" PRIu32 ", frames %" PRIu32 ", seq_lost %" PRIu32 ", crc %" PRIu32 ", unknown %" PRIu32 ", v1 %" PRIu32 ", queue drops %" PRIu32, now.bytes - prev.bytes, now.frames - prev.frames, now.seq_lost - prev.seq_lost, now.crc_errors - prev.crc_errors, now.unknown_msgid - prev.unknown_msgid, now.v1_ignored - prev.v1_ignored, queueDrops);
+// The stream writer does not lose frames: each reader counts its own lost frames.
+void report(const ParserStats& now, const ParserStats& prev) {
+  log_i("link: bytes %" PRIu32 ", frames %" PRIu32 ", seq_lost %" PRIu32 ", crc %" PRIu32 ", unknown %" PRIu32 ", v1 %" PRIu32, now.bytes - prev.bytes, now.frames - prev.frames, now.seq_lost - prev.seq_lost, now.crc_errors - prev.crc_errors, now.unknown_msgid - prev.unknown_msgid, now.v1_ignored - prev.v1_ignored);
 }
 
 void fcLinkTask(void* arg) {
   const TaskArgs* a = static_cast<const TaskArgs*>(arg);
   ByteLink* link = a->link;
-  FrameQueue* frames = a->frames;
+  FrameStream* frames = a->frames;
   TelemetryStore* store = a->store;
 
   uint8_t buf[256];
   Frame frame;
   ParserStats prev{};
-  uint32_t prevQueueDrops = 0;
   uint32_t lastReportMs = millis();
 
   for (;;) {
@@ -54,10 +54,8 @@ void fcLinkTask(void* arg) {
     const uint32_t nowMs = millis();
     if (nowMs - lastReportMs >= FC_LINK_REPORT_MS) {
       const ParserStats& st = s_parser.stats();
-      const uint32_t queueDrops = frames->drops();
-      report(st, prev, queueDrops - prevQueueDrops);
+      report(st, prev);
       prev = st;
-      prevQueueDrops = queueDrops;
       lastReportMs = nowMs;
     }
   }
@@ -65,7 +63,7 @@ void fcLinkTask(void* arg) {
 
 }  // namespace
 
-bool fcLinkTaskStart(ByteLink& link, FrameQueue& frames, TelemetryStore& store) {
+bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store) {
   s_args = { &link, &frames, &store };
   const BaseType_t status = xTaskCreatePinnedToCore(
     fcLinkTask,

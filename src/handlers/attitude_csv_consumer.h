@@ -1,22 +1,25 @@
 #pragma once
-// Prototype sink. Stage 4 replaces it with the generic CSV logger.
+// Prototype consumer. Stage 4 replaces it with the generic CSV logger (CsvLogConsumer).
 // - ATTITUDE -> /proto/ATTITUDE.csv through csv_row (the file is new after each start);
 // - the header and the first row of each new msgid -> Serial (check of csv_row on real data);
 // - each PROTO_STATUS_PERIOD_MS: table of the messages from the store -> Serial, with the rate that
 //   the RateLimiter (LOG_MAX_HZ_DEFAULT) would keep in the log. The CSV file is not limited.
 
-#include "base_csv_sink.h"
 #include "config.h"
 #include "csv_row.h"
 #include "rate_limiter.h"
+#include "abstract_stream_consumer.h"
 
-class AttitudeCsvSink : public BaseCsvSink {
+class AttitudeCsvConsumer : public AbstractStreamConsumer {
 public:
   static constexpr const char* PATH = "/proto/ATTITUDE.csv";
 
   const char* name() const override { return "attitude_csv"; }
-  bool begin(SinkContext& ctx) override;
-  void poll(uint32_t now_ms) override;
+
+protected:
+  bool onBegin() override;
+  void onFrame(const Frame& fr) override;
+  void onPoll(uint32_t now_ms) override;
 
 private:
   // Lines wait here and go to the file in one block.

@@ -1,38 +1,36 @@
-#include "attitude_csv_sink.h"
+#include "attitude_csv_consumer.h"
 
 #include <inttypes.h>
 
 #include "config.h"
 #include "msg_meta.h"
 
-bool AttitudeCsvSink::begin(SinkContext& ctx) {
-  BaseCsvSink::begin(ctx);
+bool AttitudeCsvConsumer::onBegin() {
   // The columns changed in stage 2b (sys, comp): do not mix old and new rows in one file.
   if (_ctx.logs->exists(PATH)) _ctx.logs->remove(PATH);
   return true;
 }
 
-void AttitudeCsvSink::poll(uint32_t now_ms) {
-  Frame fr;
-  while (_ctx.frames->next(fr, 0)) {
-    const mavlink_message_info_t* info = msgMetaFind(fr.msg.msgid);
-    if (info == nullptr) continue;  // MavParser gives only known msgids
+void AttitudeCsvConsumer::onFrame(const Frame& fr) {
+  const mavlink_message_info_t* info = msgMetaFind(fr.msg.msgid);
+  if (info == nullptr) return;  // MavParser gives only known msgids
 
-    printFirst(fr, *info);
-    countKept(fr);
+  printFirst(fr, *info);
+  countKept(fr);
 
-    if (fr.msg.msgid != MAVLINK_MSG_ID_ATTITUDE) continue;
+  if (fr.msg.msgid != MAVLINK_MSG_ID_ATTITUDE) return;
 
-    if (!_headerDone) {
-      _len += csvHeader(*info, _buf + _len, BUF_SIZE - _len);
-      _headerDone = true;
-    }
-    if (BUF_SIZE - _len <= csvRowMaxLen(*info)) flush();
-    const size_t n = csvRow(fr, *info, _buf + _len, BUF_SIZE - _len);
-    if (n == 0) log_e("csv row: no space");
-    _len += n;
+  if (!_headerDone) {
+    _len += csvHeader(*info, _buf + _len, BUF_SIZE - _len);
+    _headerDone = true;
   }
+  if (BUF_SIZE - _len <= csvRowMaxLen(*info)) flush();
+  const size_t n = csvRow(fr, *info, _buf + _len, BUF_SIZE - _len);
+  if (n == 0) log_e("csv row: no space");
+  _len += n;
+}
 
+void AttitudeCsvConsumer::onPoll(uint32_t now_ms) {
   if (now_ms - _lastFlushMs >= LOG_FLUSH_PERIOD_MS) {
     flush();
     _lastFlushMs = now_ms;
@@ -43,7 +41,7 @@ void AttitudeCsvSink::poll(uint32_t now_ms) {
   }
 }
 
-void AttitudeCsvSink::countKept(const Frame& fr) {
+void AttitudeCsvConsumer::countKept(const Frame& fr) {
   const uint8_t sysid = static_cast<uint8_t>(fr.msg.sysid);
   if (!_limiter.accept(sysid, fr.msg.compid, fr.msg.msgid, fr.t_us)) return;
 
@@ -57,12 +55,13 @@ void AttitudeCsvSink::countKept(const Frame& fr) {
   if (_keptCount < RateLimiter::MAX_KEYS) _kept[_keptCount++] = Kept{sysid, fr.msg.compid, fr.msg.msgid, 1, 0};
 }
 
-void AttitudeCsvSink::printStatus(uint32_t now_ms) {
+void AttitudeCsvConsumer::printStatus(uint32_t now_ms) {
   const float periodS = float(now_ms - _lastStatusMs) / 1000.0f;
   const size_t n = _ctx.store->stats(_stats, TELEMETRY_STORE_CAPACITY);
 
-  Serial.printf("--- %.1f s: %u keys, store overflow %" PRIu32 ", limiter overflow %" PRIu32 "\n",
-                double(now_ms) / 1000.0, unsigned(n), _ctx.store->overflow(), _limiter.overflow());
+  Serial.printf("--- %.1f s: %u keys, store overflow %" PRIu32 ", limiter overflow %" PRIu32 ", %s lost %llu\n",
+                double(now_ms) / 1000.0, unsigned(n), _ctx.store->overflow(), _limiter.overflow(), name(),
+                (unsigned long long)lost());
   Serial.printf("%-8s %6s %-24s %8s %7s %8s\n", "sys/comp", "msgid", "name", "count", "Hz", "log Hz");
   for (size_t i = 0; i < n; ++i) {
     const MsgStats& s = _stats[i];
@@ -85,7 +84,7 @@ void AttitudeCsvSink::printStatus(uint32_t now_ms) {
   }
 }
 
-void AttitudeCsvSink::printFirst(const Frame& fr, const mavlink_message_info_t& info) {
+void AttitudeCsvConsumer::printFirst(const Frame& fr, const mavlink_message_info_t& info) {
   for (size_t i = 0; i < _seenCount; ++i) {
     if (_seen[i] == fr.msg.msgid) return;
   }
@@ -98,7 +97,7 @@ void AttitudeCsvSink::printFirst(const Frame& fr, const mavlink_message_info_t& 
   if (csvRow(fr, info, _line, sizeof(_line)) > 0) Serial.print(_line);
 }
 
-void AttitudeCsvSink::flush() {
+void AttitudeCsvConsumer::flush() {
   if (_len == 0) return;
 
   // create = true: makes the /proto directory when it is not there.

@@ -6,14 +6,14 @@
 #include "app/rtos_lock.h"
 #include "config.h"
 #include "link/fc_link_task.h"
-#include "link/frame_queue.h"
+#include "link/frame_stream.h"
 #include "link/uart_link.h"
-#include "sinks/log_task.h"
+#include "handlers/handlers_task.h"
 #include "storage/fs_mount.h"
 #include "telemetry_store.h"
 
 namespace {
-FrameQueue s_frames;
+FrameStream s_frames;
 UartLink s_link(FC_UART_NUM, FC_TX_PIN, FC_RX_PIN, FC_BAUD, FC_RX_BUFFER_SIZE);
 RtosLock s_telemetryStoreLock;
 TelemetryStore s_telemetryStore(s_telemetryStoreLock, TELEMETRY_STORE_RATE_WINDOW_MS);
@@ -44,8 +44,8 @@ void setup() {
   const bool logsOk = fsMountAll();
   fsPrintInfo();
 
-  if (!s_frames.begin(FRAME_QUEUE_DEPTH)) {
-    log_e("frame queue: no memory, stop");
+  if (!s_frames.begin(FRAME_RING_CAPACITY)) {
+    log_e("frame stream: no memory, stop");
     return;
   }
   if (!telemetryStoreBegin()) {
@@ -57,9 +57,9 @@ void setup() {
   if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore)) log_e("fc_link task: start failed");
 
   if (!logsOk) {
-    log_e("no log partition: log task not started");
-  } else if (!logTaskStart(s_frames, logFS, s_telemetryStore)) {
-    log_e("log task: start failed");
+    log_e("no log partition: handlers task not started");
+  } else if (!handlersTaskStart(s_frames, logFS, s_telemetryStore)) {
+    log_e("handlers task: start failed");
   }
 }
 

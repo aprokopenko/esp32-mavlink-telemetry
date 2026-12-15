@@ -1,19 +1,24 @@
-#include "log_task.h"
+#include "handlers_task.h"
 
 #include <Arduino.h>
 
 #include "config.h"
-#include "sinks/attitude_csv_sink.h"
-#include "sinks_registry.h"
+#include "handlers/attitude_csv_consumer.h"
+#include "handlers_registry.h"
 
 namespace {
 
-SinkContext s_ctx;
+struct TaskArgs {
+  FrameStream* frames;
+  fs::FS* logs;
+  const TelemetryStore* store;
+};
+TaskArgs s_args;
 
 // TODO(Prototype): remove after test passed boot btn processing
 void testPrintCsv() {
-  const char* path = AttitudeCsvSink::PATH;
-  fs::File f = s_ctx.logs->open(path, FILE_READ);
+  const char* path = AttitudeCsvConsumer::PATH;
+  fs::File f = s_args.logs->open(path, FILE_READ);
   if (!f) {
     log_w("no file %s", path);
     return;
@@ -30,17 +35,17 @@ void testPrintCsv() {
   Serial.println("--- end of file ---");
 }
 
-void logTask(void*) {
-  TelemetrySink* const* sinks = sinksList();
-  const size_t n = sinksCount();
+void handlersTask(void*) {
+  TelemetryHandler* const* handlers = handlersList();
+  const size_t n = handlersCount();  // not more than HANDLERS_MAX (static_assert in the registry)
 
+  // Handlers that started. A handler with a failed begin() is not polled.
+  bool active[HANDLERS_MAX] = {};
+  const HandlerContext ctx = {s_args.frames, s_args.logs, s_args.store};
   for (size_t i = 0; i < n; ++i) {
-    if (sinks[i] == nullptr) continue;
-    // Now all sinks share one FrameQueue, so only one sink can read frames.
-    // Later each sink gets its own ring cursor here.
-    if (!sinks[i]->begin(s_ctx)) {
-      log_e("sink %s: begin failed", sinks[i]->name());
-    }
+    if (handlers[i] == nullptr) continue;
+    active[i] = handlers[i]->begin(ctx);
+    if (!active[i]) log_e("handler %s: begin failed", handlers[i]->name());
   }
 
   // TODO(Prototype): remove after test passed boot btn processing
@@ -66,24 +71,24 @@ void logTask(void*) {
 
     const uint32_t now = millis();
     for (size_t i = 0; i < n; ++i) {
-      if (sinks[i] != nullptr) sinks[i]->poll(now);
+      if (active[i]) handlers[i]->poll(now);
     }
 
-    vTaskDelayUntil(&last, pdMS_TO_TICKS(LOG_TASK_PERIOD_MS));
+    vTaskDelayUntil(&last, pdMS_TO_TICKS(HANDLERS_TASK_PERIOD_MS));
   }
 }
 
 }  // namespace
 
-bool logTaskStart(FrameSource& frames, fs::FS& logs, const TelemetryStore& store) {
-  s_ctx = { &frames, &logs, &store };
+bool handlersTaskStart(FrameStream& frames, fs::FS& logs, const TelemetryStore& store) {
+  s_args = { &frames, &logs, &store };
   BaseType_t status = xTaskCreatePinnedToCore(
-    logTask, "log",
-    LOG_TASK_STACK,
+    handlersTask, "handlers",
+    HANDLERS_TASK_STACK,
     nullptr,
-    LOG_TASK_PRIO,
+    HANDLERS_TASK_PRIO,
     nullptr,
-    LOG_TASK_CORE
+    HANDLERS_TASK_CORE
   );
   return status == pdPASS;
 }

@@ -10,11 +10,12 @@ struct Frame {
   mavlink_message_t msg;  // decoded packet: sysid, compid, msgid, seq, payload
 };
 
-// Read side of a frame stream. Each sink gets its own FrameSource.
-// Now: a FreeRTOS queue (one reader). Later: a ring buffer with one cursor for each reader.
+// Read side of a frame stream. Each stream consumer gets its own FrameSource (own cursor in the FrameRing).
 class FrameSource {
- public:
+public:
   virtual ~FrameSource() = default;
-  // Get the next frame. Returns false when no frame comes in timeout_ms.
-  virtual bool next(Frame& out, uint32_t timeout_ms) = 0;
+  // Get the next frame. Does not block. Returns false when there is no new frame.
+  virtual bool next(Frame& out) = 0;
+  // Frames that this reader did not get (written over before it read them).
+  virtual uint64_t lost() const = 0;
 };

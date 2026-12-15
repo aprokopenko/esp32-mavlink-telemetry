@@ -38,9 +38,11 @@ constexpr const char* WWW_BASE_PATH = "/www";
 constexpr uint8_t WWW_MAX_OPEN_FILES = 5;
 
 // ---------------------------------------------------------------------------
-// Frame transport: FC link task -> sinks
+// Frame transport: FC link task -> stream consumers
 // ---------------------------------------------------------------------------
-constexpr size_t FRAME_QUEUE_DEPTH = 64;
+// Frames in the ring (PSRAM, ~300 bytes each): 1024 = ~300 KB = ~8 s at 130 frames/s (57600 baud max).
+// A consumer that stops for a longer time (slow flash) loses the oldest frames.
+constexpr size_t FRAME_RING_CAPACITY = 1024;
 
 // ---------------------------------------------------------------------------
 // Telemetry store: last frame and rate of each (sysid, compid, msgid)
@@ -60,10 +62,10 @@ constexpr uint32_t FC_LINK_TASK_STACK = 4096;
 constexpr uint8_t FC_LINK_TASK_PRIO = 5;
 constexpr uint8_t FC_LINK_TASK_CORE = 1;
 
-constexpr uint32_t LOG_TASK_STACK = 8192;
-constexpr uint8_t LOG_TASK_PRIO = 3;
-constexpr uint8_t LOG_TASK_CORE = 0;
-constexpr uint32_t LOG_TASK_PERIOD_MS = 10;
+constexpr uint32_t HANDLERS_TASK_STACK = 8192;
+constexpr uint8_t HANDLERS_TASK_PRIO = 3;
+constexpr uint8_t HANDLERS_TASK_CORE = 0;
+constexpr uint32_t HANDLERS_TASK_PERIOD_MS = 10;
 // Buffered CSV lines go to the file this often (open-append-close). Power loss loses not more than this.
 constexpr uint32_t LOG_FLUSH_PERIOD_MS = 2000;
 
