@@ -1,17 +1,32 @@
 // Init and task start only. No logic in loop().
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 
+#include "app/rtos_lock.h"
 #include "config.h"
 #include "link/fc_link_task.h"
 #include "link/frame_queue.h"
 #include "link/uart_link.h"
 #include "sinks/log_task.h"
 #include "storage/fs_mount.h"
+#include "telemetry_store.h"
 
 namespace {
 FrameQueue s_frames;
 UartLink s_link(FC_UART_NUM, FC_TX_PIN, FC_RX_PIN, FC_BAUD, FC_RX_BUFFER_SIZE);
+RtosLock s_telemetryStoreLock;
+TelemetryStore s_telemetryStore(s_telemetryStoreLock, TELEMETRY_STORE_RATE_WINDOW_MS);
+
+// Store slots in PSRAM (~20 KB). Returns false when there is no memory.
+bool telemetryStoreBegin() {
+  if (!s_telemetryStoreLock.begin()) return false;
+  auto* slots = static_cast<TelemetryStore::Slot*>(
+    heap_caps_calloc(TELEMETRY_STORE_CAPACITY, sizeof(TelemetryStore::Slot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (slots == nullptr) return false;
+  s_telemetryStore.begin(slots, TELEMETRY_STORE_CAPACITY);
+  return true;
+}
 }  // namespace
 
 void setup() {
@@ -33,13 +48,17 @@ void setup() {
     log_e("frame queue: no memory, stop");
     return;
   }
+  if (!telemetryStoreBegin()) {
+    log_e("telemetry store: no memory, stop");
+    return;
+  }
 
   if (!s_link.begin()) log_e("FC UART%u: begin failed", FC_UART_NUM);
-  if (!fcLinkTaskStart(s_link, s_frames)) log_e("fc_link task: start failed");
+  if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore)) log_e("fc_link task: start failed");
 
   if (!logsOk) {
     log_e("no log partition: log task not started");
-  } else if (!logTaskStart(s_frames, logFS)) {
+  } else if (!logTaskStart(s_frames, logFS, s_telemetryStore)) {
     log_e("log task: start failed");
   }
 }

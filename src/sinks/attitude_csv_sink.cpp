@@ -19,6 +19,7 @@ void AttitudeCsvSink::poll(uint32_t now_ms) {
     if (info == nullptr) continue;  // MavParser gives only known msgids
 
     printFirst(fr, *info);
+    countKept(fr);
 
     if (fr.msg.msgid != MAVLINK_MSG_ID_ATTITUDE) continue;
 
@@ -35,6 +36,52 @@ void AttitudeCsvSink::poll(uint32_t now_ms) {
   if (now_ms - _lastFlushMs >= LOG_FLUSH_PERIOD_MS) {
     flush();
     _lastFlushMs = now_ms;
+  }
+  if (now_ms - _lastStatusMs >= PROTO_STATUS_PERIOD_MS) {
+    printStatus(now_ms);
+    _lastStatusMs = now_ms;
+  }
+}
+
+void AttitudeCsvSink::countKept(const Frame& fr) {
+  const uint8_t sysid = static_cast<uint8_t>(fr.msg.sysid);
+  if (!_limiter.accept(sysid, fr.msg.compid, fr.msg.msgid, fr.t_us)) return;
+
+  for (size_t i = 0; i < _keptCount; ++i) {
+    Kept& k = _kept[i];
+    if (k.msgid == fr.msg.msgid && k.sysid == sysid && k.compid == fr.msg.compid) {
+      k.count++;
+      return;
+    }
+  }
+  if (_keptCount < RateLimiter::MAX_KEYS) _kept[_keptCount++] = Kept{sysid, fr.msg.compid, fr.msg.msgid, 1, 0};
+}
+
+void AttitudeCsvSink::printStatus(uint32_t now_ms) {
+  const float periodS = float(now_ms - _lastStatusMs) / 1000.0f;
+  const size_t n = _ctx.store->stats(_stats, TELEMETRY_STORE_CAPACITY);
+
+  Serial.printf("--- %.1f s: %u keys, store overflow %" PRIu32 ", limiter overflow %" PRIu32 "\n",
+                double(now_ms) / 1000.0, unsigned(n), _ctx.store->overflow(), _limiter.overflow());
+  Serial.printf("%-8s %6s %-24s %8s %7s %8s\n", "sys/comp", "msgid", "name", "count", "Hz", "log Hz");
+  for (size_t i = 0; i < n; ++i) {
+    const MsgStats& s = _stats[i];
+    const mavlink_message_info_t* info = msgMetaFind(s.msgid);
+
+    float keptHz = 0.0f;
+    for (size_t k = 0; k < _keptCount; ++k) {
+      Kept& kp = _kept[k];
+      if (kp.msgid == s.msgid && kp.sysid == s.sysid && kp.compid == s.compid) {
+        keptHz = float(kp.count - kp.prevCount) / periodS;
+        kp.prevCount = kp.count;
+        break;
+      }
+    }
+
+    char key[12];
+    snprintf(key, sizeof(key), "%u/%u", unsigned(s.sysid), unsigned(s.compid));
+    Serial.printf("%-8s %6" PRIu32 " %-24s %8" PRIu32 " %7.1f %8.1f\n", key, s.msgid,
+                  info != nullptr ? info->name : "?", s.count, double(s.hz), double(keptHz));
   }
 }
 

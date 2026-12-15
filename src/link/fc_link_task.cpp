@@ -11,6 +11,7 @@ namespace {
 struct TaskArgs {
   ByteLink* link;
   FrameQueue* frames;
+  TelemetryStore* store;
 };
 TaskArgs s_args;
 
@@ -25,6 +26,7 @@ void fcLinkTask(void* arg) {
   const TaskArgs* a = static_cast<const TaskArgs*>(arg);
   ByteLink* link = a->link;
   FrameQueue* frames = a->frames;
+  TelemetryStore* store = a->store;
 
   uint8_t buf[256];
   Frame frame;
@@ -43,9 +45,11 @@ void fcLinkTask(void* arg) {
         if (s_parser.push(buf[i], frame.msg)) {
           frame.t_us = t_us;
           frames->push(frame);
+          store->update(frame);
         }
       }
     }
+    store->tick(static_cast<uint64_t>(esp_timer_get_time()));
 
     const uint32_t nowMs = millis();
     if (nowMs - lastReportMs >= FC_LINK_REPORT_MS) {
@@ -61,8 +65,8 @@ void fcLinkTask(void* arg) {
 
 }  // namespace
 
-bool fcLinkTaskStart(ByteLink& link, FrameQueue& frames) {
-  s_args = { &link, &frames };
+bool fcLinkTaskStart(ByteLink& link, FrameQueue& frames, TelemetryStore& store) {
+  s_args = { &link, &frames, &store };
   const BaseType_t status = xTaskCreatePinnedToCore(
     fcLinkTask,
     "fc_link",

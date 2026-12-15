@@ -1,10 +1,14 @@
 #pragma once
 // Prototype sink. Stage 4 replaces it with the generic CSV logger.
 // - ATTITUDE -> /proto/ATTITUDE.csv through csv_row (the file is new after each start);
-// - the header and the first row of each new msgid -> Serial (check of csv_row on real data).
+// - the header and the first row of each new msgid -> Serial (check of csv_row on real data);
+// - each PROTO_STATUS_PERIOD_MS: table of the messages from the store -> Serial, with the rate that
+//   the RateLimiter (LOG_MAX_HZ_DEFAULT) would keep in the log. The CSV file is not limited.
 
 #include "base_csv_sink.h"
+#include "config.h"
 #include "csv_row.h"
+#include "rate_limiter.h"
 
 class AttitudeCsvSink : public BaseCsvSink {
 public:
@@ -20,7 +24,18 @@ private:
   // msgids printed to Serial. More new msgids are not printed.
   static constexpr size_t SEEN_MAX = 64;
 
+  // Frames that the limiter keeps, for each key.
+  struct Kept {
+    uint8_t sysid;
+    uint8_t compid;
+    uint32_t msgid;
+    uint32_t count;
+    uint32_t prevCount;  // count at the last status print
+  };
+
   void printFirst(const Frame& fr, const mavlink_message_info_t& info);
+  void countKept(const Frame& fr);
+  void printStatus(uint32_t now_ms);
   void flush();
 
   char _buf[BUF_SIZE];
@@ -31,4 +46,10 @@ private:
   char _line[CSV_ROW_MAX];
   uint32_t _seen[SEEN_MAX];
   size_t _seenCount = 0;
+
+  RateLimiter _limiter{nullptr, 0, LOG_MAX_HZ_DEFAULT};
+  Kept _kept[RateLimiter::MAX_KEYS];
+  size_t _keptCount = 0;
+  MsgStats _stats[TELEMETRY_STORE_CAPACITY];
+  uint32_t _lastStatusMs = 0;
 };

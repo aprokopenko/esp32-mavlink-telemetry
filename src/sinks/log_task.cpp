@@ -75,8 +75,8 @@ void logTask(void*) {
 
 }  // namespace
 
-bool logTaskStart(FrameSource& frames, fs::FS& logs) {
-  s_ctx = { &frames, &logs };
+bool logTaskStart(FrameSource& frames, fs::FS& logs, const TelemetryStore& store) {
+  s_ctx = { &frames, &logs, &store };
   BaseType_t status = xTaskCreatePinnedToCore(
     logTask, "log",
     LOG_TASK_STACK,

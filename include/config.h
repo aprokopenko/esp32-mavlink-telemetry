@@ -43,6 +43,17 @@ constexpr uint8_t WWW_MAX_OPEN_FILES = 5;
 constexpr size_t FRAME_QUEUE_DEPTH = 64;
 
 // ---------------------------------------------------------------------------
+// Telemetry store: last frame and rate of each (sysid, compid, msgid)
+// ---------------------------------------------------------------------------
+constexpr size_t TELEMETRY_STORE_CAPACITY = 64;          // keys; ~320 bytes each, in PSRAM
+constexpr uint32_t TELEMETRY_STORE_RATE_WINDOW_MS = 2000;  // Hz = frames in this window / its length
+
+// Max rate in the log for messages that are not in the rate table (setting log.max_hz_default later).
+constexpr float LOG_MAX_HZ_DEFAULT = 5.0f;
+// Prototype: the message table to Serial.
+constexpr uint32_t PROTO_STATUS_PERIOD_MS = 5000;
+
+// ---------------------------------------------------------------------------
 // Tasks: stack (bytes), priority, core
 // ---------------------------------------------------------------------------
 constexpr uint32_t FC_LINK_TASK_STACK = 4096;

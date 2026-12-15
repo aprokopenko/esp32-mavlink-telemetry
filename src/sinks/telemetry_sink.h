@@ -6,11 +6,13 @@
 #include <stdint.h>
 
 #include "frame.h"
+#include "telemetry_store.h"
 
 // What a sink can use. The objects live for the full program run.
 struct SinkContext {
-  FrameSource* frames;  // own frame stream of this sink
-  fs::FS* logs;         // log partition, paths start at "/" (for example "/proto/ATTITUDE.csv")
+  FrameSource* frames;           // own frame stream of this sink
+  fs::FS* logs;                  // log partition, paths start at "/" (for example "/proto/ATTITUDE.csv")
+  const TelemetryStore* store;   // snapshot: last frame and rate of each message (read only)
 };
 
 class TelemetrySink {

@@ -1,9 +1,11 @@
 #pragma once
 // FC link task: the only writer of the frame stream.
-// Reads bytes from the ByteLink, parses MAVLink 2, pushes each frame to the FrameQueue.
+// Reads bytes from the ByteLink, parses MAVLink 2, gives each frame to the FrameQueue (stream)
+// and to the TelemetryStore (snapshot). The only writer of both.
 
 #include "byte_link.h"
 #include "frame_queue.h"
+#include "telemetry_store.h"
 
 // Starts the task. The objects must live for the full program run.
-bool fcLinkTaskStart(ByteLink& link, FrameQueue& frames);
+bool fcLinkTaskStart(ByteLink& link, FrameQueue& frames, TelemetryStore& store);
