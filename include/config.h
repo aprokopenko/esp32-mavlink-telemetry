@@ -21,6 +21,10 @@ constexpr uint8_t FC_TX_PIN = 17;
 
 constexpr uint32_t FC_BAUD = 57600;
 constexpr size_t FC_RX_BUFFER_SIZE = 4096;
+// The FC link task sleeps this time when the UART has no data. It is also the max error of t_us.
+constexpr uint32_t FC_LINK_POLL_MS = 5;
+// Link statistics to Serial.
+constexpr uint32_t FC_LINK_REPORT_MS = 1000;
 
 // ---------------------------------------------------------------------------
 // Storage (labels must match partitions/16mb_logs.csv)
@@ -49,6 +53,8 @@ constexpr uint32_t LOG_TASK_STACK = 8192;
 constexpr uint8_t LOG_TASK_PRIO = 3;
 constexpr uint8_t LOG_TASK_CORE = 0;
 constexpr uint32_t LOG_TASK_PERIOD_MS = 10;
+// Buffered CSV lines go to the file this often (open-append-close). Power loss loses not more than this.
+constexpr uint32_t LOG_FLUSH_PERIOD_MS = 2000;
 
 // ---------------------------------------------------------------------------
 // Other pins

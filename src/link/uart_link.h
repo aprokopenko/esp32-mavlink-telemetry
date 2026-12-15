@@ -4,8 +4,7 @@
 #include <Arduino.h>
 #include "byte_link.h"
 
-class UartLink : public ByteLink
-{
+class UartLink : public ByteLink {
 public:
   UartLink(uint8_t uartNum, uint8_t txPin, uint8_t rxPin, uint32_t baud, size_t bufferSize);
   bool begin() override;

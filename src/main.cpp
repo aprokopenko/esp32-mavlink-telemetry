@@ -26,15 +26,22 @@ void setup() {
   Serial.printf("heap: %u KB free, PSRAM: %u KB free\n", unsigned(ESP.getFreeHeap() / 1024),
                 unsigned(ESP.getFreePsram() / 1024));
 
-  fsMountAll();
+  const bool logsOk = fsMountAll();
   fsPrintInfo();
 
-  if (!s_frames.begin(FRAME_QUEUE_DEPTH)) log_e("frame queue: no memory");
+  if (!s_frames.begin(FRAME_QUEUE_DEPTH)) {
+    log_e("frame queue: no memory, stop");
+    return;
+  }
 
-  s_link.begin();
-  fcLinkTaskStart(s_link, s_frames);
+  if (!s_link.begin()) log_e("FC UART%u: begin failed", FC_UART_NUM);
+  if (!fcLinkTaskStart(s_link, s_frames)) log_e("fc_link task: start failed");
 
-  logTaskStart(s_frames, logFS);
+  if (!logsOk) {
+    log_e("no log partition: log task not started");
+  } else if (!logTaskStart(s_frames, logFS)) {
+    log_e("log task: start failed");
+  }
 }
 
 void loop() {

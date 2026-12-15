@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "config.h"
+#include "sinks/attitude_csv_sink.h"
 #include "sinks_registry.h"
 
 namespace {
@@ -11,17 +12,14 @@ SinkContext s_ctx;
 
 // TODO(Prototype): remove after test passed boot btn processing
 void testPrintCsv() {
-  const char* path = "/proto/ATTITUDE.csv";
-  fs::File f;
-
-  if (!s_ctx.logs->exists(path)) {
-    log_w("No csv file found");
+  const char* path = AttitudeCsvSink::PATH;
+  fs::File f = s_ctx.logs->open(path, FILE_READ);
+  if (!f) {
+    log_w("no file %s", path);
     return;
   }
 
-  Serial.println("--- /proto/ATTITUDE.csv ---");
-
-  f = s_ctx.logs->open(path);
+  Serial.printf("--- %s ---\n", path);
 
   uint8_t buf[512];
   size_t n;
@@ -29,7 +27,7 @@ void testPrintCsv() {
 
   f.close();
 
-  Serial.println("--- end file ---");
+  Serial.println("--- end of file ---");
 }
 
 void logTask(void*) {
@@ -46,7 +44,7 @@ void logTask(void*) {
   }
 
   // TODO(Prototype): remove after test passed boot btn processing
-  pinMode(0, INPUT_PULLUP);
+  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   uint32_t nowMs = 0, lastClickMs = 0;
   uint8_t lastValueBtn = HIGH;
 
@@ -56,7 +54,7 @@ void logTask(void*) {
     // TODO(Prototype): remove after test passed boot btn processing
     nowMs = millis();
     if (nowMs - lastClickMs > 50) {
-      uint8_t nowValue = digitalRead(0);
+      uint8_t nowValue = digitalRead(BOOT_BUTTON_PIN);
 
       if (nowValue == LOW && nowValue != lastValueBtn) {
         lastClickMs = nowMs;

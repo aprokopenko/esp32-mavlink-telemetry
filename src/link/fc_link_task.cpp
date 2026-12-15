@@ -1,67 +1,59 @@
 #include "fc_link_task.h"
+
 #include <Arduino.h>
+#include <inttypes.h>
+
 #include "config.h"
+#include "mav_parser.h"
 
 namespace {
 
 struct TaskArgs {
-  ByteLink *link;
-  FrameQueue *frames;
+  ByteLink* link;
+  FrameQueue* frames;
 };
 TaskArgs s_args;
 
-void fcLinkTask(void *arg) {
-  TaskArgs *a = static_cast<TaskArgs *>(arg);
-  ByteLink *link = a->link;
-  FrameQueue *frames = a->frames;
+MavParser s_parser;
 
-  uint32_t framesCnt = 0;
-  uint32_t errsCnt = 0;
-  uint32_t bytesCnt = 0;
+// Prints the counters of the last period (difference of two snapshots).
+void report(const ParserStats& now, const ParserStats& prev, uint32_t queueDrops) {
+  log_i("link: bytes %" PRIu32 ", frames %" PRIu32 ", seq_lost %" PRIu32 ", crc %" PRIu32 ", unknown %" PRIu32 ", v1 %" PRIu32 ", queue drops %" PRIu32, now.bytes - prev.bytes, now.frames - prev.frames, now.seq_lost - prev.seq_lost, now.crc_errors - prev.crc_errors, now.unknown_msgid - prev.unknown_msgid, now.v1_ignored - prev.v1_ignored, queueDrops);
+}
 
-  uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+void fcLinkTask(void* arg) {
+  const TaskArgs* a = static_cast<const TaskArgs*>(arg);
+  ByteLink* link = a->link;
+  FrameQueue* frames = a->frames;
 
-  mavlink_message_t msg{};
-  mavlink_status_t status{};
-
-  uint32_t lastReportMs = 0;
+  uint8_t buf[256];
+  Frame frame;
+  ParserStats prev{};
+  uint32_t prevQueueDrops = 0;
+  uint32_t lastReportMs = millis();
 
   for (;;) {
-    size_t len = link->read(buf, sizeof(buf));
-    bytesCnt += len;
-
+    const size_t len = link->read(buf, sizeof(buf));
     if (len == 0) {
-      vTaskDelay(pdMS_TO_TICKS(10));
+      vTaskDelay(pdMS_TO_TICKS(FC_LINK_POLL_MS));
     } else {
-      for (size_t i = 0; i < len; i++) {
-        if (mavlink_parse_char(MAVLINK_COMM_0, buf[i], &msg, &status)) {
-          // if not v2 protocol, just reset msg/status
-          if (msg.magic != MAVLINK_STX) {
-            msg = {};
-            status = {};
-            continue;
-          }
-
-          Frame f = {
-            static_cast<uint64_t>(esp_timer_get_time()),
-            msg,
-          };
-
-          frames->push(f);
-          framesCnt++;
+      // One time for all frames of this block: the error is not more than FC_LINK_POLL_MS.
+      const uint64_t t_us = static_cast<uint64_t>(esp_timer_get_time());
+      for (size_t i = 0; i < len; ++i) {
+        if (s_parser.push(buf[i], frame.msg)) {
+          frame.t_us = t_us;
+          frames->push(frame);
         }
-
-        errsCnt += status.packet_rx_drop_count;
       }
     }
 
-    uint32_t nowMs = millis();
-    if (nowMs - lastReportMs > 1000UL) {
-      log_i("bytes %lu, frames %lu, errors %lu, queue drops %lu", bytesCnt, framesCnt, errsCnt, frames->drops());
-
-      bytesCnt = 0;
-      framesCnt = 0;
-      errsCnt = 0;
+    const uint32_t nowMs = millis();
+    if (nowMs - lastReportMs >= FC_LINK_REPORT_MS) {
+      const ParserStats& st = s_parser.stats();
+      const uint32_t queueDrops = frames->drops();
+      report(st, prev, queueDrops - prevQueueDrops);
+      prev = st;
+      prevQueueDrops = queueDrops;
       lastReportMs = nowMs;
     }
   }
@@ -69,16 +61,16 @@ void fcLinkTask(void *arg) {
 
 }  // namespace
 
-bool fcLinkTaskStart(ByteLink &link, FrameQueue &frames) {
+bool fcLinkTaskStart(ByteLink& link, FrameQueue& frames) {
   s_args = { &link, &frames };
-  BaseType_t status = xTaskCreatePinnedToCore(
-    fcLinkTask, "fc_link",
+  const BaseType_t status = xTaskCreatePinnedToCore(
+    fcLinkTask,
+    "fc_link",
     FC_LINK_TASK_STACK,
     &s_args,
     FC_LINK_TASK_PRIO,
     nullptr,
     FC_LINK_TASK_CORE
   );
-
   return status == pdPASS;
 }
