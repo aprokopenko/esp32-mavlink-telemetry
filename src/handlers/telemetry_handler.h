@@ -5,7 +5,7 @@
 // - Other handlers read only the snapshot in the store (later: status, web inspector, LoRa).
 // To add a handler: write the class and add it to handlers_registry.cpp.
 
-#include <FS.h>
+#include <LittleFS.h>
 #include <stdint.h>
 
 #include "app/event_bus.h"
@@ -17,7 +17,7 @@
 // What a handler can use. The objects live for the full program run. The handler keeps a copy.
 struct HandlerContext {
   FrameStream* stream;          // frame stream: a consumer opens its own reader in begin()
-  fs::FS* logs;                 // log partition, paths start at "/" (for example "/S0007/meta.txt")
+  fs::LittleFSFS* logs;         // log partition, paths start at "/" (for example "/S0007/meta.txt")
   const TelemetryStore* store;  // snapshot: last frame and rate of each message, read only
   const StreamRateSource* rates;  // rate table: max rate of each message in the log
   Settings settings;              // read at start

@@ -114,6 +114,15 @@ constexpr uint32_t LOG_META_PERIOD_MS = 30000;
 constexpr size_t LOG_META_PARTS_MAX = 1000;
 // Logger statistics to Serial.
 constexpr uint32_t LOG_STATS_PERIOD_MS = 10000;
+// Rotation: session folders that one scan sees (PSRAM, 8 bytes each), and deletes in one check.
+constexpr size_t LOG_ROTATION_SESSIONS_MAX = 1000;
+constexpr uint32_t LOG_ROTATION_STEPS_MAX = 16;
+#if defined(LOG_ROTATION_TEST)
+// Env esp32-s3-rotation-test: rotation starts after a few minutes. Deletes the old sessions at once!
+// Part 64 KB = ~25 s. LittleFS takes at least one 4 KB block per file, so a part uses ~100+ KB.
+constexpr uint32_t LOG_TEST_PART_KB = 64;
+constexpr uint32_t LOG_TEST_TOTAL_KB = 768;
+#endif
 
 // ---------------------------------------------------------------------------
 // Other pins

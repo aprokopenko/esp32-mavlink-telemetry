@@ -83,6 +83,38 @@ static void test_path_max_is_enough() {
   TEST_ASSERT_TRUE(logPartFile(buf, sizeof(buf), 4294967295u, name, 99999) > 0);
 }
 
+static void test_parse_session_dir() {
+  uint32_t s = 0;
+  TEST_ASSERT_TRUE(logParseSessionDir("S0007", s));
+  TEST_ASSERT_EQUAL_UINT32(7, s);
+  TEST_ASSERT_TRUE(logParseSessionDir("S123456", s));
+  TEST_ASSERT_EQUAL_UINT32(123456, s);
+  TEST_ASSERT_FALSE(logParseSessionDir("S", s));
+  TEST_ASSERT_FALSE(logParseSessionDir("S00a7", s));
+  TEST_ASSERT_FALSE(logParseSessionDir("proto", s));
+  TEST_ASSERT_FALSE(logParseSessionDir("S99999999999", s));  // more than uint32_t
+}
+
+static void test_parse_part_file() {
+  uint32_t p = 0;
+  TEST_ASSERT_TRUE(logParsePartFile("ATTITUDE.001.csv", p));
+  TEST_ASSERT_EQUAL_UINT32(1, p);
+  TEST_ASSERT_TRUE(logParsePartFile("GLOBAL_POSITION_INT.1234.csv", p));
+  TEST_ASSERT_EQUAL_UINT32(1234, p);
+  TEST_ASSERT_FALSE(logParsePartFile("meta.txt", p));
+  TEST_ASSERT_FALSE(logParsePartFile("meta.tmp", p));
+  TEST_ASSERT_FALSE(logParsePartFile("ATTITUDE.csv", p));
+  TEST_ASSERT_FALSE(logParsePartFile(".001.csv", p));
+  TEST_ASSERT_FALSE(logParsePartFile("ATTITUDE..csv", p));
+  TEST_ASSERT_FALSE(logParsePartFile("ATTITUDE.0x1.csv", p));
+
+  // Round trip with logPartFile (without the folder).
+  char buf[LOG_PATH_MAX];
+  logPartFile(buf, sizeof(buf), 7, "VFR_HUD", 42);
+  TEST_ASSERT_TRUE(logParsePartFile(strrchr(buf, '/') + 1, p));
+  TEST_ASSERT_EQUAL_UINT32(42, p);
+}
+
 static void test_meta_text() {
   std::string out;
   TEST_ASSERT_TRUE(sessionMetaWrite(exampleMeta(), appendToString, &out));
@@ -132,6 +164,8 @@ int main() {
   RUN_TEST(test_paths);
   RUN_TEST(test_path_too_long);
   RUN_TEST(test_path_max_is_enough);
+  RUN_TEST(test_parse_session_dir);
+  RUN_TEST(test_parse_part_file);
   RUN_TEST(test_meta_text);
   RUN_TEST(test_meta_with_anchor);
   RUN_TEST(test_meta_write_error_stops);

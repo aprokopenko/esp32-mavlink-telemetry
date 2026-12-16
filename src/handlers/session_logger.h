@@ -9,11 +9,15 @@
 // - Part = all files together reach settings.logPartKb: all files go to the next part at one time.
 // - meta.txt (INI, session_meta.h) is written again on each new part and each LOG_META_PERIOD_MS.
 // - The time anchor (from app_task) goes to meta.txt at once when it changes.
-// Stage 4c: rotation. 4d: pause.
+// - Rotation (rotation_policy.h): after each flush period and at the session start. When the used
+//   space is above settings.logQuotaPct, the oldest part of all sessions is deleted, one by one.
+//   Build flag LOG_ROTATION_TEST: small parts and a small partition (config.h), to see it in minutes.
+// Stage 4d: pause.
 
 #include "abstract_stream_consumer.h"
 #include "config.h"
 #include "rate_limiter.h"
+#include "rotation_policy.h"
 #include "time_anchor.h"
 
 class SessionLogger : public AbstractStreamConsumer {
@@ -59,6 +63,14 @@ private:
   bool writeMeta();
   void printStats(uint32_t now_ms);
 
+  // Partition size for the quota (LOG_ROTATION_TEST: a smaller value).
+  uint64_t totalBytes() const;
+  void rotate();
+  // Fills _scan. Returns the number of session folders.
+  size_t scanSessions();
+  // Deletes all files of the session folder, or only the files of one part. Returns the number deleted.
+  size_t deleteFiles(uint32_t session, bool allFiles, uint32_t part);
+
   // TODO(4d): BOOT becomes pause / resume. Now: prints the session files and meta.txt.
   void pollBootButton(uint32_t now_ms);
   void printSession();
@@ -67,10 +79,12 @@ private:
   MsgFile* _files = nullptr;  // LOG_MSG_FILES_MAX, PSRAM
   size_t _fileCount = 0;
   uint64_t* _partStartUs = nullptr;  // LOG_META_PARTS_MAX, PSRAM
+  SessionParts* _scan = nullptr;     // LOG_ROTATION_SESSIONS_MAX, PSRAM
 
   bool _active = false;  // a session is open
   uint32_t _session = 0;
   uint32_t _part = 0;
+  uint32_t _partKb = 0;  // settings.logPartKb, or LOG_TEST_PART_KB
   uint64_t _partBytes = 0;
   uint64_t _partLimit = 0;
   uint64_t _startUs = 0;

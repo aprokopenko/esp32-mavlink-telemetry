@@ -8,8 +8,8 @@
 #include "csv_row.h"
 #include "log_paths.h"
 #include "msg_meta.h"
+#include "rotation_policy.h"
 #include "session_meta.h"
-#include "storage/fs_mount.h"
 
 namespace {
 
@@ -21,6 +21,12 @@ bool writeToFile(void* ctx, const char* data, size_t len) {
   return f->write(reinterpret_cast<const uint8_t*>(data), len) == len;
 }
 
+#if defined(LOG_ROTATION_TEST)
+constexpr uint32_t PART_KB_OVERRIDE = LOG_TEST_PART_KB;
+#else
+constexpr uint32_t PART_KB_OVERRIDE = 0;
+#endif
+
 }  // namespace
 
 bool SessionLogger::onBegin() {
@@ -30,15 +36,22 @@ bool SessionLogger::onBegin() {
     heap_caps_malloc(LOG_MSG_FILES_MAX * LOG_MSG_BUFFER_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   _partStartUs = static_cast<uint64_t*>(
     heap_caps_calloc(LOG_META_PARTS_MAX, sizeof(uint64_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  if (_files == nullptr || bufs == nullptr || _partStartUs == nullptr) {
+  _scan = static_cast<SessionParts*>(
+    heap_caps_calloc(LOG_ROTATION_SESSIONS_MAX, sizeof(SessionParts), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (_files == nullptr || bufs == nullptr || _partStartUs == nullptr || _scan == nullptr) {
     log_e("%s: no PSRAM for buffers", name());
     return false;
   }
   for (size_t i = 0; i < LOG_MSG_FILES_MAX; ++i) _files[i].buf = bufs + i * LOG_MSG_BUFFER_SIZE;
 
   _limiter = RateLimiter(_ctx.rates, _ctx.settings.logMaxHzDefault);
-  _partLimit = uint64_t(_ctx.settings.logPartKb) * 1024;
+  _partKb = PART_KB_OVERRIDE != 0 ? PART_KB_OVERRIDE : _ctx.settings.logPartKb;
+  _partLimit = uint64_t(_partKb) * 1024;
   _session = _ctx.counters.session;
+  if (PART_KB_OVERRIDE != 0) {
+    log_w("%s: ROTATION TEST build: part %" PRIu32 " KB, partition taken as %" PRIu32 " KB", name(), _partKb,
+          uint32_t(totalBytes() / 1024));
+  }
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   return true;
 }
@@ -74,6 +87,7 @@ void SessionLogger::onPoll(uint32_t now_ms) {
 
   if (_active && now_ms - _lastFlushMs >= LOG_FLUSH_PERIOD_MS) {
     flushAll();
+    rotate();
     _lastFlushMs = now_ms;
   }
   if (_active && now_ms - _lastMetaMs >= LOG_META_PERIOD_MS) {
@@ -125,9 +139,10 @@ void SessionLogger::startSession(uint64_t t_us) {
   _lastFlushMs = millis();
   _lastMetaMs = millis();
   log_i("%s: session %s started (boot %" PRIu32 "), part limit %" PRIu32 " KB", name(), dir, _ctx.counters.boot,
-        _ctx.settings.logPartKb);
+        _partKb);
   takeTimeAnchor();  // an anchor of an earlier link up of this power on
   writeMeta();
+  rotate();
 }
 
 SessionLogger::MsgFile* SessionLogger::fileFor(const mavlink_message_info_t& info) {
@@ -218,7 +233,7 @@ bool SessionLogger::writeMeta() {
   m.startUs = _startUs;
   m.endUs = _lastUs;
   m.anchor = _anchor;
-  m.partKb = _ctx.settings.logPartKb;
+  m.partKb = _partKb;
   m.quotaPct = _ctx.settings.logQuotaPct;
   m.maxHzDefault = _ctx.settings.logMaxHzDefault;
   m.rates = _ctx.rates;
@@ -266,7 +281,7 @@ void SessionLogger::printStats(uint32_t now_ms) {
     log_i("%s: S%04" PRIu32 " part %" PRIu32 " %" PRIu32 "/%" PRIu32 " KB | in %.1f fr/s, rows %.1f/s, %.2f KB/s"
           " | %" PRIu32 " files, flush %" PRIu32 " x avg %.1f ms max %.1f ms | lost %llu, no file %" PRIu32
           ", errors %" PRIu32,
-          name(), _session, _part, uint32_t(_partBytes / 1024), _ctx.settings.logPartKb,
+          name(), _session, _part, uint32_t(_partBytes / 1024), _partKb,
           double((a.framesIn - b.framesIn) / s), double((a.rows - b.rows) / s), double((a.bytes - b.bytes) / s / 1024),
           uint32_t(_fileCount), flushes, double(avgUs) / 1000.0, double(_flushMaxUs) / 1000.0,
           (unsigned long long)lost(), a.noFile, a.writeErrors);
@@ -313,7 +328,114 @@ void SessionLogger::printSession() {
     while ((n = m.read(buf, sizeof(buf))) > 0) Serial.write(buf, n);
     m.close();
   }
-  // TODO(4c): the free space goes to the HandlerContext (rotation needs it too).
-  Serial.printf("--- fs: %u KB used of %u KB ---\n", unsigned(logFS.usedBytes() / 1024),
-                unsigned(logFS.totalBytes() / 1024));
+  Serial.printf("--- fs: %u KB used of %u KB, quota %u %% ---\n", unsigned(_ctx.logs->usedBytes() / 1024),
+                unsigned(totalBytes() / 1024), unsigned(_ctx.settings.logQuotaPct));
+}
+
+uint64_t SessionLogger::totalBytes() const {
+#if defined(LOG_ROTATION_TEST)
+  return uint64_t(LOG_TEST_TOTAL_KB) * 1024;
+#else
+  return _ctx.logs->totalBytes();
+#endif
+}
+
+void SessionLogger::rotate() {
+  RotationInput in{};
+  in.currentSession = _session;
+  in.currentPart = static_cast<uint16_t>(_part);
+  in.totalBytes = totalBytes();
+  in.quotaPct = static_cast<uint8_t>(_ctx.settings.logQuotaPct);
+
+  // Each step deletes one part or one session. The limit keeps the task from a long block.
+  for (uint32_t step = 0; step < LOG_ROTATION_STEPS_MAX; ++step) {
+    in.usedBytes = _ctx.logs->usedBytes();
+    // No list: NONE when the used space is in the quota. Only then scan the folders.
+    in.sessions = nullptr;
+    in.sessionCount = 0;
+    if (rotationNext(in).kind == RotationAction::NONE) return;
+
+    in.sessions = _scan;
+    in.sessionCount = scanSessions();
+    const RotationAction a = rotationNext(in);
+    // STUCK: above the quota, but only the current part is left. Not a real case now: ignored.
+    if (a.kind != RotationAction::DELETE_PART && a.kind != RotationAction::DELETE_SESSION) return;
+
+    const int64_t t0 = esp_timer_get_time();
+    const bool wholeSession = a.kind == RotationAction::DELETE_SESSION;
+    const size_t files = deleteFiles(a.session, wholeSession, a.part);
+    if (wholeSession) {
+      char dir[LOG_PATH_MAX];
+      logSessionDir(dir, sizeof(dir), a.session);
+      if (!_ctx.logs->rmdir(dir)) {
+        _stats.writeErrors++;
+        log_e("%s: rotation: cannot remove %s", name(), dir);
+        return;
+      }
+    }
+    const uint32_t ms = uint32_t((esp_timer_get_time() - t0) / 1000);
+    if (wholeSession) {
+      log_i("%s: rotation: deleted S%04" PRIu32 " (%u files), %u ms, used %u -> %u KB", name(), a.session,
+            unsigned(files), unsigned(ms), unsigned(in.usedBytes / 1024), unsigned(_ctx.logs->usedBytes() / 1024));
+    } else {
+      log_i("%s: rotation: deleted S%04" PRIu32 " part %u (%u files), %u ms, used %u -> %u KB", name(), a.session,
+            unsigned(a.part), unsigned(files), unsigned(ms), unsigned(in.usedBytes / 1024),
+            unsigned(_ctx.logs->usedBytes() / 1024));
+    }
+    if (files == 0 && !wholeSession) return;  // nothing changed: do not try the same part again
+  }
+}
+
+size_t SessionLogger::scanSessions() {
+  size_t count = 0;
+  fs::File root = _ctx.logs->open("/");
+  if (!root) return 0;
+  // LittleFS gives the names in sorted order: when there are too many folders, the newest are not seen.
+  for (fs::File d = root.openNextFile(); d && count < LOG_ROTATION_SESSIONS_MAX; d = root.openNextFile()) {
+    uint32_t session = 0;
+    if (d.isDirectory() && logParseSessionDir(d.name(), session)) {
+      SessionParts sp{session, 0, 0};
+      for (fs::File f = d.openNextFile(); f; f = d.openNextFile()) {
+        uint32_t part = 0;
+        if (!f.isDirectory() && logParsePartFile(f.name(), part)) {
+          if (sp.partCount == 0 || part < sp.oldestPart) sp.oldestPart = static_cast<uint16_t>(part);
+          if (sp.partCount < UINT16_MAX) sp.partCount++;  // number of part files: only 0 / not 0 is used
+        }
+        f.close();
+      }
+      _scan[count++] = sp;
+    }
+    d.close();
+  }
+  root.close();
+  return count;
+}
+
+size_t SessionLogger::deleteFiles(uint32_t session, bool allFiles, uint32_t part) {
+  char dir[LOG_PATH_MAX];
+  logSessionDir(dir, sizeof(dir), session);
+  size_t deleted = 0;
+  // One file per folder listing: a remove during the listing can make the listing skip a file.
+  for (;;) {
+    char path[LOG_PATH_MAX];
+    bool found = false;
+    fs::File d = _ctx.logs->open(dir);
+    if (!d || !d.isDirectory()) return deleted;
+    for (fs::File f = d.openNextFile(); f; f = d.openNextFile()) {
+      uint32_t filePart = 0;
+      const bool match = !f.isDirectory() &&
+                         (allFiles || (logParsePartFile(f.name(), filePart) && filePart == part));
+      if (match && logSessionFile(path, sizeof(path), session, f.name()) > 0) found = true;
+      f.close();
+      if (found) break;
+    }
+    d.close();
+    if (!found) return deleted;
+    if (!_ctx.logs->remove(path)) {
+      _stats.writeErrors++;
+      log_e("%s: rotation: cannot remove %s", name(), path);
+      return deleted;
+    }
+    deleted++;
+  }
 }
