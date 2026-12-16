@@ -17,7 +17,7 @@
 // What a handler can use. The objects live for the full program run. The handler keeps a copy.
 struct HandlerContext {
   FrameStream* stream;          // frame stream: a consumer opens its own reader in begin()
-  fs::FS* logs;                 // log partition, paths start at "/" (for example "/proto/ATTITUDE.csv")
+  fs::FS* logs;                 // log partition, paths start at "/" (for example "/S0007/meta.txt")
   const TelemetryStore* store;  // snapshot: last frame and rate of each message, read only
   const StreamRateSource* rates;  // rate table: max rate of each message in the log
   Settings settings;              // read at start

@@ -19,7 +19,7 @@ const char* timeSourceName(TimeSource src);  // "none", "browser", "fc"
 
 class TimeAnchor {
 public:
-  // Returns true when the anchor changed: the caller writes it to meta.txt and events.csv.
+  // Returns true when the anchor changed: the session logger writes it to meta.txt.
   bool offer(TimeSource src, uint64_t utc_ms, uint64_t t_us);
 
   bool valid() const { return _source != TimeSource::NONE; }

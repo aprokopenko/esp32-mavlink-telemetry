@@ -1,6 +1,6 @@
 #pragma once
 // App task: the only owner of DeviceState. Takes the events from the event bus one by one,
-// changes the state, prints each event to Serial, and gives it to the session logger (events.csv).
+// changes the state, prints each event to Serial, and gives it to the session logger.
 
 #include "device_state.h"
 #include "event_bus.h"

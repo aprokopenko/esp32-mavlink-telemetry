@@ -1,6 +1,6 @@
 #pragma once
 // One event of the device. All events go through one event bus to app_task (the owner of DeviceState).
-// Later the event logger writes them to events.csv.
+// app_task gives them to the session logger (now it uses LINK_UP and FC_TIME).
 
 #include <stdint.h>
 

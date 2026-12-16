@@ -35,10 +35,11 @@ TxStats s_tx{};
 
 // Prints the counters of the last period (difference of two snapshots).
 // The stream writer does not lose frames: each reader counts its own lost frames.
-void report(const ParserStats& now, const ParserStats& prev, const TxStats& txNow, const TxStats& txPrev) {
-  log_i("link %s: bytes %" PRIu32 ", frames %" PRIu32 ", seq_lost %" PRIu32 ", crc %" PRIu32
+void report(const ParserStats& now, const ParserStats& prev, const TxStats& txNow, const TxStats& txPrev,
+            uint32_t rxOverflows) {
+  log_i("link %s: bytes %" PRIu32 ", rx_ovf %" PRIu32 ", frames %" PRIu32 ", seq_lost %" PRIu32 ", crc %" PRIu32
         ", unknown %" PRIu32 ", v1 %" PRIu32 " | tx frames %" PRIu32 ", short %" PRIu32 ", queue drops %" PRIu32,
-        s_fcState.linkUp() ? "up" : "down", now.bytes - prev.bytes, now.frames - prev.frames,
+        s_fcState.linkUp() ? "up" : "down", now.bytes - prev.bytes, rxOverflows, now.frames - prev.frames,
         now.seq_lost - prev.seq_lost, now.crc_errors - prev.crc_errors, now.unknown_msgid - prev.unknown_msgid,
         now.v1_ignored - prev.v1_ignored, txNow.frames - txPrev.frames, txNow.write_short - txPrev.write_short,
         s_args.tx->drops());
@@ -109,6 +110,7 @@ void fcLinkTask(void* arg) {
   mavlink_message_t out;
   ParserStats prev{};
   TxStats txPrev{};
+  uint32_t rxOverflowsPrev = 0;
   uint32_t lastReportMs = millis();
   uint32_t lastHeartbeatMs = millis() - MAV_HEARTBEAT_PERIOD_MS;  // first HEARTBEAT at once
 
@@ -147,7 +149,9 @@ void fcLinkTask(void* arg) {
 
     if (nowMs - lastReportMs >= FC_LINK_REPORT_MS) {
       const ParserStats& st = s_parser.stats();
-      report(st, prev, s_tx, txPrev);
+      const uint32_t rxOverflows = link->rxOverflows();
+      report(st, prev, s_tx, txPrev, rxOverflows - rxOverflowsPrev);
+      rxOverflowsPrev = rxOverflows;
       prev = st;
       txPrev = s_tx;
       lastReportMs = nowMs;

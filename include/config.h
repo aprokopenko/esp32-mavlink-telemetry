@@ -20,10 +20,15 @@ constexpr uint8_t FC_TX_PIN = 17;
 #endif
 
 constexpr uint32_t FC_BAUD = 57600;
+// RX ring of the UART interrupt (internal RAM): ~700 ms of data at 57600.
 constexpr size_t FC_RX_BUFFER_SIZE = 4096;
-// UART driver TX buffer: write() returns at once, the FC link task does not wait for the line
+// TX ring: write() returns at once, the FC link task does not wait for the line
 // (a burst of ~20 SET_MESSAGE_INTERVAL commands is ~1 KB = ~180 ms at 57600).
 constexpr size_t FC_TX_BUFFER_SIZE = 1024;
+// UART RX interrupt: when the hardware FIFO (128 bytes) has this number of bytes,
+// or when no byte comes during FC_RX_TIMEOUT_SYMBOLS byte times.
+constexpr uint8_t FC_RX_FIFO_THRESHOLD = 64;
+constexpr uint8_t FC_RX_TIMEOUT_SYMBOLS = 10;
 // The FC link task sleeps this time when the UART has no data. It is also the max error of t_us.
 constexpr uint32_t FC_LINK_POLL_MS = 5;
 // Link statistics to Serial: counters of the last period. Link up / down is printed at once.
@@ -97,7 +102,8 @@ constexpr uint8_t HANDLERS_TASK_PRIO = 3;
 constexpr uint8_t HANDLERS_TASK_CORE = 0;
 constexpr uint32_t HANDLERS_TASK_PERIOD_MS = 10;
 // Buffered CSV lines go to the file this often (open-append-close). Power loss loses not more than this.
-constexpr uint32_t LOG_FLUSH_PERIOD_MS = 2000;
+// Each flash write can stop all interrupts that are not in IRAM: write not too often.
+constexpr uint32_t LOG_FLUSH_PERIOD_MS = 10000;
 // Session logger: one buffer for each message type (PSRAM). A full buffer goes to the file at once.
 constexpr size_t LOG_MSG_BUFFER_SIZE = 8192;
 // Message types in one session. Frames of more types are not logged (counted).

@@ -8,11 +8,13 @@
 //   when it is full or each LOG_FLUSH_PERIOD_MS.
 // - Part = all files together reach settings.logPartKb: all files go to the next part at one time.
 // - meta.txt (INI, session_meta.h) is written again on each new part and each LOG_META_PERIOD_MS.
-// Stage 4b: events.csv and the time anchor. 4c: rotation. 4d: pause.
+// - The time anchor (from app_task) goes to meta.txt at once when it changes.
+// Stage 4c: rotation. 4d: pause.
 
 #include "abstract_stream_consumer.h"
 #include "config.h"
 #include "rate_limiter.h"
+#include "time_anchor.h"
 
 class SessionLogger : public AbstractStreamConsumer {
 public:
@@ -46,6 +48,8 @@ private:
   };
 
   void takeEvents();
+  // Copies the anchor of DeviceState. Returns true when it is not the same as the last copy.
+  bool takeTimeAnchor();
   void startSession(uint64_t t_us);
   MsgFile* fileFor(const mavlink_message_info_t& info);
   void addRow(MsgFile& mf, const Frame& f);
@@ -54,7 +58,6 @@ private:
   void nextPart(uint64_t t_us);
   bool writeMeta();
   void printStats(uint32_t now_ms);
-  void removePrototypeFiles();
 
   // TODO(4d): BOOT becomes pause / resume. Now: prints the session files and meta.txt.
   void pollBootButton(uint32_t now_ms);
@@ -72,6 +75,7 @@ private:
   uint64_t _partLimit = 0;
   uint64_t _startUs = 0;
   uint64_t _lastUs = 0;  // t_us of the last logged frame
+  TimeAnchor _anchor;    // copy for meta.txt
 
   uint32_t _lastFlushMs = 0;
   uint32_t _lastMetaMs = 0;

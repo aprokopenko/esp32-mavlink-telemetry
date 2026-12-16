@@ -12,7 +12,7 @@
 struct SessionParts {
   uint32_t session;
   uint16_t oldestPart;  // the smallest part number on the flash; not used when partCount == 0
-  uint16_t partCount;   // 0: only meta.txt / events.csv are left
+  uint16_t partCount;   // 0: only meta.txt is left
 };
 
 struct RotationInput {

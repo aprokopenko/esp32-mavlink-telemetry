@@ -4,6 +4,7 @@
 #include <esp_heap_caps.h>
 #include <inttypes.h>
 
+#include "app/app_task.h"
 #include "csv_row.h"
 #include "log_paths.h"
 #include "msg_meta.h"
@@ -38,15 +39,8 @@ bool SessionLogger::onBegin() {
   _limiter = RateLimiter(_ctx.rates, _ctx.settings.logMaxHzDefault);
   _partLimit = uint64_t(_ctx.settings.logPartKb) * 1024;
   _session = _ctx.counters.session;
-  removePrototypeFiles();
   pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   return true;
-}
-
-// TODO(4b): remove after all boards ran this version.
-void SessionLogger::removePrototypeFiles() {
-  if (_ctx.logs->exists("/proto/ATTITUDE.csv")) _ctx.logs->remove("/proto/ATTITUDE.csv");
-  if (_ctx.logs->exists("/proto")) _ctx.logs->rmdir("/proto");
 }
 
 void SessionLogger::onFrame(const Frame& f) {
@@ -94,10 +88,25 @@ void SessionLogger::onPoll(uint32_t now_ms) {
 
 void SessionLogger::takeEvents() {
   DeviceEvent ev;
+  bool timeChanged = false;
   while (_ctx.deviceEvents->wait(ev, 0)) {
-    // TODO(4b): write the events to events.csv, the time anchor to meta.txt.
     if (ev.type == DeviceEventType::LINK_UP && !_active) startSession(ev.t_us);
+    if (ev.type == DeviceEventType::FC_TIME) timeChanged = true;
   }
+  // app_task owns the anchor (it chooses between the sources). It applied the event before it gave
+  // the event to the logger, so the state has the new anchor now.
+  if (timeChanged && takeTimeAnchor() && _active) {
+    log_i("%s: time anchor %s to meta.txt", name(), timeSourceName(_anchor.source()));
+    writeMeta();
+    _lastMetaMs = millis();
+  }
+}
+
+bool SessionLogger::takeTimeAnchor() {
+  const TimeAnchor a = deviceState().timeAnchor;
+  if (a.source() == _anchor.source() && a.utcMs() == _anchor.utcMs() && a.tUs() == _anchor.tUs()) return false;
+  _anchor = a;
+  return true;
 }
 
 void SessionLogger::startSession(uint64_t t_us) {
@@ -117,6 +126,7 @@ void SessionLogger::startSession(uint64_t t_us) {
   _lastMetaMs = millis();
   log_i("%s: session %s started (boot %" PRIu32 "), part limit %" PRIu32 " KB", name(), dir, _ctx.counters.boot,
         _ctx.settings.logPartKb);
+  takeTimeAnchor();  // an anchor of an earlier link up of this power on
   writeMeta();
 }
 
@@ -207,6 +217,7 @@ bool SessionLogger::writeMeta() {
   m.build = BUILD;
   m.startUs = _startUs;
   m.endUs = _lastUs;
+  m.anchor = _anchor;
   m.partKb = _ctx.settings.logPartKb;
   m.quotaPct = _ctx.settings.logQuotaPct;
   m.maxHzDefault = _ctx.settings.logMaxHzDefault;
