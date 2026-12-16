@@ -3,7 +3,8 @@
 // - ATTITUDE -> /proto/ATTITUDE.csv through csv_row (the file is new after each start);
 // - the header and the first row of each new msgid -> Serial (check of csv_row on real data);
 // - each PROTO_STATUS_PERIOD_MS: table of the messages from the store -> Serial, with the rate that
-//   the RateLimiter (LOG_MAX_HZ_DEFAULT) would keep in the log. The CSV file is not limited.
+//   the RateLimiter (rate table, LOG_MAX_HZ_DEFAULT for other messages) would keep in the log.
+//   The CSV file is not limited.
 
 #include "config.h"
 #include "csv_row.h"
@@ -50,7 +51,7 @@ private:
   uint32_t _seen[SEEN_MAX];
   size_t _seenCount = 0;
 
-  RateLimiter _limiter{nullptr, 0, LOG_MAX_HZ_DEFAULT};
+  RateLimiter _limiter{nullptr, LOG_MAX_HZ_DEFAULT};  // the rate table is set in onBegin()
   Kept _kept[RateLimiter::MAX_KEYS];
   size_t _keptCount = 0;
   MsgStats _stats[TELEMETRY_STORE_CAPACITY];

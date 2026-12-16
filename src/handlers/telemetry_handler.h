@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "link/frame_stream.h"
+#include "stream_rate_source.h"
 #include "telemetry_store.h"
 
 // What a handler can use. The objects live for the full program run. The handler keeps a copy.
@@ -16,6 +17,7 @@ struct HandlerContext {
   FrameStream* stream;          // frame stream: a consumer opens its own reader in begin()
   fs::FS* logs;                 // log partition, paths start at "/" (for example "/proto/ATTITUDE.csv")
   const TelemetryStore* store;  // snapshot: last frame and rate of each message, read only
+  const StreamRateSource* rates;  // rate table: max rate of each message in the log
 };
 
 class TelemetryHandler {

@@ -7,6 +7,8 @@
 #include "fc_state_monitor.h"
 #include "mav_encoder.h"
 #include "mav_parser.h"
+#include "msg_meta.h"
+#include "stream_requester.h"
 
 namespace {
 
@@ -15,6 +17,7 @@ struct TaskArgs {
   FrameStream* frames;
   TelemetryStore* store;
   TxQueue* tx;
+  const StreamRateSource* rates;
 };
 TaskArgs s_args;
 
@@ -66,13 +69,31 @@ void sendHeartbeat(ByteLink& link) {
 }
 
 // TODO(3c): post LinkUp / LinkDown events to app_task instead of the log.
-void onLinkChange(FcStateMonitor::Change change) {
+// After each link up the rates are requested again: the FC forgets them when it reboots.
+void onLinkChange(FcStateMonitor::Change change, StreamRequester& requester) {
   if (change == FcStateMonitor::Change::LINK_UP) {
     log_i("link up: FC sys %u comp %u, MAV_TYPE %u, MAV_AUTOPILOT %u", s_fcState.fcSysid(), s_fcState.fcCompid(),
           s_fcState.fcType(), s_fcState.fcAutopilot());
+    requester.start(s_fcState.fcSysid(), s_fcState.fcCompid());
   } else if (change == FcStateMonitor::Change::LINK_DOWN) {
     log_w("link down: no HEARTBEAT from FC sys %u comp %u for %" PRIu32 " ms", s_fcState.fcSysid(),
           s_fcState.fcCompid(), FC_LINK_TIMEOUT_MS);
+    requester.stop();
+  }
+}
+
+// Result of a request run: one line, and one line for each message that is not OK.
+void reportStreamRequests(const StreamRequester& requester) {
+  const StreamRequester::Summary sum = requester.summary();
+  log_i("stream rates: %u ok, %u rejected, %u no ack (of %u)", unsigned(sum.ok), unsigned(sum.rejected),
+        unsigned(sum.noAck), unsigned(requester.entryCount()));
+  for (size_t i = 0; i < requester.entryCount(); ++i) {
+    const StreamRequester::State st = requester.state(i);
+    if (st == StreamRequester::State::OK) continue;
+    const StreamRate r = requester.entry(i);
+    const mavlink_message_info_t* info = msgMetaFind(r.msgid);
+    log_w("stream rate %s (%" PRIu32 ") %.1f Hz: %s, MAV_RESULT %u", info != nullptr ? info->name : "?", r.msgid,
+          double(r.hz), streamRequestStateName(st), requester.result(i));
   }
 }
 
@@ -82,6 +103,7 @@ void fcLinkTask(void* arg) {
   FrameStream* frames = a->frames;
   TelemetryStore* store = a->store;
   TxQueue* tx = a->tx;
+  StreamRequester requester(*a->rates, MAV_SELF_SYSID, STREAM_REQUEST_ACK_TIMEOUT_MS, STREAM_REQUEST_ATTEMPTS);
 
   uint8_t buf[256];
   Frame frame;
@@ -105,6 +127,7 @@ void fcLinkTask(void* arg) {
           frames->push(frame);
           store->update(frame);
           s_fcState.onFrame(frame.msg, rxMs);
+          requester.onFrame(frame.msg);
         }
       }
     }
@@ -112,12 +135,14 @@ void fcLinkTask(void* arg) {
 
     // millis() = esp_timer_get_time() / 1000, the same clock as rxMs.
     const uint32_t nowMs = millis();
-    onLinkChange(s_fcState.poll(nowMs));
+    onLinkChange(s_fcState.poll(nowMs), requester);
 
     if (nowMs - lastHeartbeatMs >= MAV_HEARTBEAT_PERIOD_MS) {
       sendHeartbeat(*link);
       lastHeartbeatMs = nowMs;
     }
+    if (requester.poll(nowMs, out)) send(*link, out);
+    if (requester.takeFinished()) reportStreamRequests(requester);
     while (tx->pop(out)) send(*link, out);
 
     if (nowMs - lastReportMs >= FC_LINK_REPORT_MS) {
@@ -132,8 +157,9 @@ void fcLinkTask(void* arg) {
 
 }  // namespace
 
-bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store, TxQueue& tx) {
-  s_args = { &link, &frames, &store, &tx };
+bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store, TxQueue& tx,
+                    const StreamRateSource& rates) {
+  s_args = { &link, &frames, &store, &tx, &rates };
   const BaseType_t status = xTaskCreatePinnedToCore(
     fcLinkTask,
     "fc_link",

@@ -5,7 +5,9 @@
 #include <FS.h>
 
 #include "link/frame_stream.h"
+#include "stream_rate_source.h"
 #include "telemetry_store.h"
 
 // The objects must live for the full program run.
-bool handlersTaskStart(FrameStream& frames, fs::FS& logs, const TelemetryStore& store);
+bool handlersTaskStart(FrameStream& frames, fs::FS& logs, const TelemetryStore& store,
+                       const StreamRateSource& rates);

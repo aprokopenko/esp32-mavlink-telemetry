@@ -3,8 +3,9 @@
 // fc_link_task pops it, sets sysid / compid / seq / CRC (MavEncoder) and writes it to the UART.
 // So the UART has one writer, and a check of outgoing commands (later: phone whitelist) is in one place.
 //
-// Producers: StreamRequester (stage 3b: SET_MESSAGE_INTERVAL); later app_task (whitelisted commands).
-// The own HEARTBEAT does not use the queue: fc_link_task sends it directly.
+// Producers: later app_task (whitelisted commands from the web / phone).
+// The own HEARTBEAT and the stream rate requests do not use the queue: they are made in fc_link_task
+// (the requester needs each COMMAND_ACK and the link up / down), and fc_link_task sends them directly.
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>

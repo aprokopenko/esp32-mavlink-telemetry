@@ -40,6 +40,10 @@ constexpr uint8_t MAV_SELF_COMPID = 1;
 constexpr uint32_t MAV_HEARTBEAT_PERIOD_MS = 1000;
 // Outgoing messages from other tasks to fc_link_task (~290 bytes each, internal RAM).
 constexpr size_t TX_QUEUE_DEPTH = 16;
+// Stream rate requests (SET_MESSAGE_INTERVAL, table in stream_rate_table.h): wait for COMMAND_ACK this
+// long, send not more than this number of times.
+constexpr uint32_t STREAM_REQUEST_ACK_TIMEOUT_MS = 1000;
+constexpr uint8_t STREAM_REQUEST_ATTEMPTS = 3;
 
 // ---------------------------------------------------------------------------
 // Storage (labels must match partitions/16mb_logs.csv)
@@ -65,7 +69,8 @@ constexpr size_t FRAME_RING_CAPACITY = 1024;
 constexpr size_t TELEMETRY_STORE_CAPACITY = 64;          // keys; ~320 bytes each, in PSRAM
 constexpr uint32_t TELEMETRY_STORE_RATE_WINDOW_MS = 2000;  // Hz = frames in this window / its length
 
-// Max rate in the log for messages that are not in the rate table (setting log.max_hz_default later).
+// Max rate in the log for messages that are not in the rate table (stream_rate_table.h).
+// Setting log.max_hz_default later.
 constexpr float LOG_MAX_HZ_DEFAULT = 5.0f;
 // Prototype: the message table to Serial.
 constexpr uint32_t PROTO_STATUS_PERIOD_MS = 5000;

@@ -21,6 +21,7 @@ mavlink_message_t mavMessage(uint32_t msgid, const T& payload) {
   // The payload after sizeof(T) must be zero: MAVLink 2 trims the zero bytes at the end.
   memset(&msg, 0, sizeof(msg));
   msg.msgid = msgid;
+  msg.len = sizeof(T);  // full payload: *_decode() works before encode(); encode() trims it
   memcpy(_MAV_PAYLOAD_NON_CONST(&msg), &payload, sizeof(T));
   return msg;
 }

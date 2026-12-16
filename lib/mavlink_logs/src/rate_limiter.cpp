@@ -2,12 +2,7 @@
 
 uint32_t RateLimiter::periodFor(uint32_t msgid) const {
   float hz = _defaultHz;
-  for (size_t i = 0; i < _ruleCount; ++i) {
-    if (_rules[i].msgid == msgid) {
-      hz = _rules[i].max_hz;
-      break;
-    }
-  }
+  if (_rates != nullptr) findStreamRate(*_rates, msgid, hz);  // hz is not changed when msgid is not found
   return hz > 0.0f ? uint32_t(1e6f / hz) : 0;
 }
 

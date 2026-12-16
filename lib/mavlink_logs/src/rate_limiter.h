@@ -9,18 +9,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-struct RateRule {
-  uint32_t msgid;
-  float max_hz;  // 0 = no limit
-};
+#include "stream_rate_source.h"
 
 class RateLimiter {
 public:
   static constexpr size_t MAX_KEYS = 64;
 
-  // rules must live for the full program run. Messages without a rule use defaultHz (0 = no limit).
-  RateLimiter(const RateRule* rules, size_t ruleCount, float defaultHz)
-      : _rules(rules), _ruleCount(ruleCount), _defaultHz(defaultHz) {}
+  // Max rate of a message = its rate in the table. Messages that are not in the table (or rates = nullptr)
+  // use defaultHz (0 = no limit). rates must live for the full program run.
+  RateLimiter(const StreamRateSource* rates, float defaultHz) : _rates(rates), _defaultHz(defaultHz) {}
 
   // true: keep the frame. Frames of a new key when all MAX_KEYS are in use are kept (and counted).
   bool accept(uint8_t sysid, uint8_t compid, uint32_t msgid, uint64_t t_us);
@@ -38,8 +35,7 @@ private:
 
   uint32_t periodFor(uint32_t msgid) const;
 
-  const RateRule* _rules;
-  size_t _ruleCount;
+  const StreamRateSource* _rates;
   float _defaultHz;
   Key _keys[MAX_KEYS];
   size_t _keyCount = 0;

@@ -12,6 +12,7 @@ struct TaskArgs {
   FrameStream* frames;
   fs::FS* logs;
   const TelemetryStore* store;
+  const StreamRateSource* rates;
 };
 TaskArgs s_args;
 
@@ -41,7 +42,7 @@ void handlersTask(void*) {
 
   // Handlers that started. A handler with a failed begin() is not polled.
   bool active[HANDLERS_MAX] = {};
-  const HandlerContext ctx = {s_args.frames, s_args.logs, s_args.store};
+  const HandlerContext ctx = {s_args.frames, s_args.logs, s_args.store, s_args.rates};
   for (size_t i = 0; i < n; ++i) {
     if (handlers[i] == nullptr) continue;
     active[i] = handlers[i]->begin(ctx);
@@ -80,8 +81,9 @@ void handlersTask(void*) {
 
 }  // namespace
 
-bool handlersTaskStart(FrameStream& frames, fs::FS& logs, const TelemetryStore& store) {
-  s_args = { &frames, &logs, &store };
+bool handlersTaskStart(FrameStream& frames, fs::FS& logs, const TelemetryStore& store,
+                       const StreamRateSource& rates) {
+  s_args = { &frames, &logs, &store, &rates };
   BaseType_t status = xTaskCreatePinnedToCore(
     handlersTask, "handlers",
     HANDLERS_TASK_STACK,

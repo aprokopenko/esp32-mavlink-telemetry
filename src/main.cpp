@@ -10,6 +10,7 @@
 #include "link/frame_stream.h"
 #include "link/tx_queue.h"
 #include "link/uart_link.h"
+#include "stream_rate_table.h"
 #include "handlers/handlers_task.h"
 #include "storage/fs_mount.h"
 #include "telemetry_store.h"
@@ -18,6 +19,7 @@ namespace {
 FrameStream s_frames;
 UartLink s_link(FC_UART_NUM, FC_TX_PIN, FC_RX_PIN, FC_BAUD, FC_RX_BUFFER_SIZE, FC_TX_BUFFER_SIZE);
 TxQueue s_txQueue;
+const ConstStreamRates s_streamRates(STREAM_RATE_GROUPS, STREAM_RATE_GROUP_COUNT);
 RtosLock s_telemetryStoreLock;
 TelemetryStore s_telemetryStore(s_telemetryStoreLock, TELEMETRY_STORE_RATE_WINDOW_MS);
 
@@ -63,11 +65,11 @@ void setup() {
   }
 
   if (!s_link.begin()) log_e("FC UART%u: begin failed", FC_UART_NUM);
-  if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore, s_txQueue)) log_e("fc_link task: start failed");
+  if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore, s_txQueue, s_streamRates)) log_e("fc_link task: start failed");
 
   if (!logsOk) {
     log_e("no log partition: handlers task not started");
-  } else if (!handlersTaskStart(s_frames, logFS, s_telemetryStore)) {
+  } else if (!handlersTaskStart(s_frames, logFS, s_telemetryStore, s_streamRates)) {
     log_e("handlers task: start failed");
   }
 }

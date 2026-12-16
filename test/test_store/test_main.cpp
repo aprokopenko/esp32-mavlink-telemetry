@@ -159,49 +159,49 @@ int stream(RateLimiter& rl, uint32_t msgid, float hz, uint64_t from_us, uint64_t
 }
 
 static void test_limiter_decimates_to_max_hz() {
-  RateLimiter rl(nullptr, 0, 5.0f);
+  RateLimiter rl(nullptr, 5.0f);
   const int n = stream(rl, MAVLINK_MSG_ID_ATTITUDE, 10.0f, 0, 10 * SEC);  // 100 frames
   TEST_ASSERT_INT_WITHIN(1, 50, n);
 }
 
 static void test_limiter_keeps_stream_at_limit_with_jitter() {
-  RateLimiter rl(nullptr, 0, 5.0f);
+  RateLimiter rl(nullptr, 5.0f);
   const int n = stream(rl, MAVLINK_MSG_ID_ATTITUDE, 5.0f, 0, 10 * SEC, 10000);  // 50 frames, +-10 ms
   TEST_ASSERT_EQUAL_INT(50, n);
 }
 
 static void test_limiter_long_run_not_above_limit() {
-  RateLimiter rl(nullptr, 0, 5.0f);
+  RateLimiter rl(nullptr, 5.0f);
   const int n = stream(rl, MAVLINK_MSG_ID_ATTITUDE, 6.0f, 0, 60 * SEC, 5000);  // 360 frames
   TEST_ASSERT_TRUE(n <= 5 * 60 + 1);
   TEST_ASSERT_TRUE(n >= 5 * 60 - 5);
 }
 
 static void test_limiter_no_burst_after_pause() {
-  RateLimiter rl(nullptr, 0, 5.0f);
+  RateLimiter rl(nullptr, 5.0f);
   stream(rl, MAVLINK_MSG_ID_ATTITUDE, 10.0f, 0, 1 * SEC);
   const int n = stream(rl, MAVLINK_MSG_ID_ATTITUDE, 10.0f, 11 * SEC, 12 * SEC);  // after 10 s pause
   TEST_ASSERT_INT_WITHIN(1, 5, n);
 }
 
-static void test_limiter_rules() {
-  const RateRule rules[] = {
-      {MAVLINK_MSG_ID_ATTITUDE, 0.0f},  // no limit
-      {MAVLINK_MSG_ID_HEARTBEAT, 1.0f},
-  };
-  RateLimiter rl(rules, 2, 5.0f);
-  TEST_ASSERT_EQUAL_INT(100, stream(rl, MAVLINK_MSG_ID_ATTITUDE, 10.0f, 0, 10 * SEC));
+static void test_limiter_rate_table() {
+  const uint32_t hz20[] = {MAVLINK_MSG_ID_ATTITUDE};
+  const uint32_t hz1[] = {MAVLINK_MSG_ID_HEARTBEAT};
+  const StreamRateGroup groups[] = {{20.0f, hz20, 1}, {1.0f, hz1, 1}};
+  const ConstStreamRates rates(groups, 2);
+  RateLimiter rl(&rates, 5.0f);
+  TEST_ASSERT_EQUAL_INT(100, stream(rl, MAVLINK_MSG_ID_ATTITUDE, 10.0f, 0, 10 * SEC));  // under the limit
   TEST_ASSERT_INT_WITHIN(1, 10, stream(rl, MAVLINK_MSG_ID_HEARTBEAT, 10.0f, 0, 10 * SEC));
   TEST_ASSERT_INT_WITHIN(1, 50, stream(rl, MAVLINK_MSG_ID_VFR_HUD, 10.0f, 0, 10 * SEC));  // default
 }
 
 static void test_limiter_default_zero_is_no_limit() {
-  RateLimiter rl(nullptr, 0, 0.0f);
+  RateLimiter rl(nullptr, 0.0f);
   TEST_ASSERT_EQUAL_INT(100, stream(rl, MAVLINK_MSG_ID_ATTITUDE, 10.0f, 0, 10 * SEC));
 }
 
 static void test_limiter_keys_are_separate() {
-  RateLimiter rl(nullptr, 0, 1.0f);
+  RateLimiter rl(nullptr, 1.0f);
   TEST_ASSERT_TRUE(rl.accept(1, 1, MAVLINK_MSG_ID_ATTITUDE, 0));
   TEST_ASSERT_TRUE(rl.accept(1, 2, MAVLINK_MSG_ID_ATTITUDE, 1000));  // other source
   TEST_ASSERT_TRUE(rl.accept(1, 1, MAVLINK_MSG_ID_HEARTBEAT, 2000));  // other msgid
@@ -209,7 +209,7 @@ static void test_limiter_keys_are_separate() {
 }
 
 static void test_limiter_overflow_keeps_frames() {
-  RateLimiter rl(nullptr, 0, 1.0f);
+  RateLimiter rl(nullptr, 1.0f);
   for (uint32_t id = 0; id < RateLimiter::MAX_KEYS; ++id) rl.accept(1, 1, id, 0);
   TEST_ASSERT_TRUE(rl.accept(1, 1, 1000, 0));
   TEST_ASSERT_TRUE(rl.accept(1, 1, 1000, 1));  // not limited: no key
@@ -227,7 +227,7 @@ int main(int, char**) {
   RUN_TEST(test_limiter_keeps_stream_at_limit_with_jitter);
   RUN_TEST(test_limiter_long_run_not_above_limit);
   RUN_TEST(test_limiter_no_burst_after_pause);
-  RUN_TEST(test_limiter_rules);
+  RUN_TEST(test_limiter_rate_table);
   RUN_TEST(test_limiter_default_zero_is_no_limit);
   RUN_TEST(test_limiter_keys_are_separate);
   RUN_TEST(test_limiter_overflow_keeps_frames);

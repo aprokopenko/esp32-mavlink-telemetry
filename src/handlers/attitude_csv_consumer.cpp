@@ -8,6 +8,7 @@
 bool AttitudeCsvConsumer::onBegin() {
   // The columns changed in stage 2b (sys, comp): do not mix old and new rows in one file.
   if (_ctx.logs->exists(PATH)) _ctx.logs->remove(PATH);
+  _limiter = RateLimiter(_ctx.rates, LOG_MAX_HZ_DEFAULT);
   return true;
 }
 
