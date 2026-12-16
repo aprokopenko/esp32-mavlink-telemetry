@@ -82,6 +82,14 @@ constexpr uint32_t FC_LINK_TASK_STACK = 4096;
 constexpr uint8_t FC_LINK_TASK_PRIO = 5;
 constexpr uint8_t FC_LINK_TASK_CORE = 1;
 
+constexpr uint32_t APP_TASK_STACK = 4096;
+constexpr uint8_t APP_TASK_PRIO = 4;
+constexpr uint8_t APP_TASK_CORE = 1;
+// app_task waits for an event not longer than this (later: work by time, for example the status).
+constexpr uint32_t APP_TASK_WAIT_MS = 1000;
+// Events to app_task (~40 bytes each).
+constexpr size_t EVENT_BUS_DEPTH = 32;
+
 constexpr uint32_t HANDLERS_TASK_STACK = 8192;
 constexpr uint8_t HANDLERS_TASK_PRIO = 3;
 constexpr uint8_t HANDLERS_TASK_CORE = 0;

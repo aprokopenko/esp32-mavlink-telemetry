@@ -18,6 +18,7 @@ struct TaskArgs {
   TelemetryStore* store;
   TxQueue* tx;
   const StreamRateSource* rates;
+  EventBus* events;
 };
 TaskArgs s_args;
 
@@ -68,17 +69,14 @@ void sendHeartbeat(ByteLink& link) {
   send(link, msg);
 }
 
-// TODO(3c): post LinkUp / LinkDown events to app_task instead of the log.
+// Gives the new events of the FC state to the event bus (app_task prints them).
 // After each link up the rates are requested again: the FC forgets them when it reboots.
-void onLinkChange(FcStateMonitor::Change change, StreamRequester& requester) {
-  if (change == FcStateMonitor::Change::LINK_UP) {
-    log_i("link up: FC sys %u comp %u, MAV_TYPE %u, MAV_AUTOPILOT %u", s_fcState.fcSysid(), s_fcState.fcCompid(),
-          s_fcState.fcType(), s_fcState.fcAutopilot());
-    requester.start(s_fcState.fcSysid(), s_fcState.fcCompid());
-  } else if (change == FcStateMonitor::Change::LINK_DOWN) {
-    log_w("link down: no HEARTBEAT from FC sys %u comp %u for %" PRIu32 " ms", s_fcState.fcSysid(),
-          s_fcState.fcCompid(), FC_LINK_TIMEOUT_MS);
-    requester.stop();
+void postFcEvents(StreamRequester& requester, EventBus& events) {
+  DeviceEvent ev;
+  while (s_fcState.nextEvent(ev)) {
+    if (ev.type == DeviceEventType::LINK_UP) requester.start(ev.data.link.sysid, ev.data.link.compid);
+    if (ev.type == DeviceEventType::LINK_DOWN) requester.stop();
+    events.post(ev);
   }
 }
 
@@ -103,6 +101,7 @@ void fcLinkTask(void* arg) {
   FrameStream* frames = a->frames;
   TelemetryStore* store = a->store;
   TxQueue* tx = a->tx;
+  EventBus* events = a->events;
   StreamRequester requester(*a->rates, MAV_SELF_SYSID, STREAM_REQUEST_ACK_TIMEOUT_MS, STREAM_REQUEST_ATTEMPTS);
 
   uint8_t buf[256];
@@ -120,22 +119,23 @@ void fcLinkTask(void* arg) {
     } else {
       // One time for all frames of this block: the error is not more than FC_LINK_POLL_MS.
       const uint64_t t_us = static_cast<uint64_t>(esp_timer_get_time());
-      const uint32_t rxMs = static_cast<uint32_t>(t_us / 1000);
       for (size_t i = 0; i < len; ++i) {
         if (s_parser.push(buf[i], frame.msg)) {
           frame.t_us = t_us;
           frames->push(frame);
           store->update(frame);
-          s_fcState.onFrame(frame.msg, rxMs);
+          s_fcState.onFrame(frame);
+          postFcEvents(requester, *events);
           requester.onFrame(frame.msg);
         }
       }
     }
-    store->tick(static_cast<uint64_t>(esp_timer_get_time()));
+    const uint64_t nowUs = static_cast<uint64_t>(esp_timer_get_time());
+    store->tick(nowUs);
+    s_fcState.poll(nowUs);
+    postFcEvents(requester, *events);
 
-    // millis() = esp_timer_get_time() / 1000, the same clock as rxMs.
     const uint32_t nowMs = millis();
-    onLinkChange(s_fcState.poll(nowMs), requester);
 
     if (nowMs - lastHeartbeatMs >= MAV_HEARTBEAT_PERIOD_MS) {
       sendHeartbeat(*link);
@@ -158,8 +158,8 @@ void fcLinkTask(void* arg) {
 }  // namespace
 
 bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store, TxQueue& tx,
-                    const StreamRateSource& rates) {
-  s_args = { &link, &frames, &store, &tx, &rates };
+                    const StreamRateSource& rates, EventBus& events) {
+  s_args = { &link, &frames, &store, &tx, &rates, &events };
   const BaseType_t status = xTaskCreatePinnedToCore(
     fcLinkTask,
     "fc_link",
