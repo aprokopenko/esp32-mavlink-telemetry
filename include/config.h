@@ -92,8 +92,8 @@ constexpr uint8_t FC_LINK_TASK_CORE = 1;
 constexpr uint32_t APP_TASK_STACK = 4096;
 constexpr uint8_t APP_TASK_PRIO = 4;
 constexpr uint8_t APP_TASK_CORE = 1;
-// app_task waits for an event not longer than this (later: work by time, for example the status).
-constexpr uint32_t APP_TASK_WAIT_MS = 1000;
+// app_task waits for an event not longer than this. It is also the poll period of the BOOT button.
+constexpr uint32_t APP_TASK_WAIT_MS = 20;
 // Events to app_task (~40 bytes each).
 constexpr size_t EVENT_BUS_DEPTH = 32;
 
@@ -128,3 +128,6 @@ constexpr uint32_t LOG_TEST_TOTAL_KB = 768;
 // Other pins
 // ---------------------------------------------------------------------------
 constexpr uint8_t BOOT_BUTTON_PIN = 0;
+// BOOT: a short press pauses / resumes the log; a press of BOOT_LONG_PRESS_MS prints the session files.
+constexpr uint32_t BOOT_DEBOUNCE_MS = 50;
+constexpr uint32_t BOOT_LONG_PRESS_MS = 1000;

@@ -12,7 +12,9 @@
 // - Rotation (rotation_policy.h): after each flush period and at the session start. When the used
 //   space is above settings.logQuotaPct, the oldest part of all sessions is deleted, one by one.
 //   Build flag LOG_ROTATION_TEST: small parts and a small partition (config.h), to see it in minutes.
-// Stage 4d: pause.
+// - Pause (COMMAND from app_task): the buffers go to the files, the session is closed, the frames
+//   are ignored, no flash writes. Resume: a new session (number from app_task), at once when the link
+//   is up, else at the next LINK_UP.
 
 #include "abstract_stream_consumer.h"
 #include "config.h"
@@ -45,6 +47,7 @@ private:
     uint32_t rows;            // rows after the rate limit
     uint64_t bytes;           // bytes of rows and headers
     uint32_t noSession;       // frames before the session start
+    uint32_t paused;          // frames in a pause
     uint32_t noFile;          // frames of a new message type when LOG_MSG_FILES_MAX are in use
     uint32_t writeErrors;     // a file did not open or not all bytes were written
     uint32_t flushes;         // file writes
@@ -52,6 +55,7 @@ private:
   };
 
   void takeEvents();
+  void onCommand(const DeviceEvent& ev);
   // Copies the anchor of DeviceState. Returns true when it is not the same as the last copy.
   bool takeTimeAnchor();
   void startSession(uint64_t t_us);
@@ -71,8 +75,7 @@ private:
   // Deletes all files of the session folder, or only the files of one part. Returns the number deleted.
   size_t deleteFiles(uint32_t session, bool allFiles, uint32_t part);
 
-  // TODO(4d): BOOT becomes pause / resume. Now: prints the session files and meta.txt.
-  void pollBootButton(uint32_t now_ms);
+  // Diagnostic (long press of BOOT): the session files, meta.txt, the used space.
   void printSession();
 
   RateLimiter _limiter{nullptr, 0.0f};
@@ -82,6 +85,7 @@ private:
   SessionParts* _scan = nullptr;     // LOG_ROTATION_SESSIONS_MAX, PSRAM
 
   bool _active = false;  // a session is open
+  bool _paused = false;
   uint32_t _session = 0;
   uint32_t _part = 0;
   uint32_t _partKb = 0;  // settings.logPartKb, or LOG_TEST_PART_KB
@@ -97,7 +101,4 @@ private:
   uint32_t _flushMaxUs = 0;  // max time of one file write in this stats period
   Stats _stats{};
   Stats _prev{};
-
-  uint8_t _lastButton = 1;
-  uint32_t _lastButtonMs = 0;
 };

@@ -1,6 +1,7 @@
 #pragma once
 // App task: the only owner of DeviceState. Takes the events from the event bus one by one,
 // changes the state, prints each event to Serial, and gives it to the session logger.
+// It also polls the BOOT button: short press = COMMAND LOG_PAUSE_TOGGLE, long press = LOG_PRINT_FILES.
 
 #include "device_state.h"
 #include "event_bus.h"

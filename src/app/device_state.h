@@ -1,6 +1,5 @@
 #pragma once
 // State of the device. Owner: app_task (the only writer). Other tasks read a copy: deviceState().
-// Stage 4 adds the logger state (recording / paused, session, part).
 
 #include <stdint.h>
 
@@ -9,7 +8,8 @@
 
 struct DeviceState {
   Settings settings;       // read at start; not changed yet
-  StartCounters counters;  // boot and session numbers of this start
+  StartCounters counters;  // boot number of this start; session = the current session (new after a resume)
+  bool logPaused;          // BOOT button / web; not kept after a restart
 
   // FC link and the FC state (from the events of FcStateMonitor).
   bool linkUp;

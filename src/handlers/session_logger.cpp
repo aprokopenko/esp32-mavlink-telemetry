@@ -52,11 +52,14 @@ bool SessionLogger::onBegin() {
     log_w("%s: ROTATION TEST build: part %" PRIu32 " KB, partition taken as %" PRIu32 " KB", name(), _partKb,
           uint32_t(totalBytes() / 1024));
   }
-  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   return true;
 }
 
 void SessionLogger::onFrame(const Frame& f) {
+  if (_paused) {
+    _stats.paused++;
+    return;
+  }
   if (!_active) {
     _stats.noSession++;
     return;
@@ -83,7 +86,6 @@ void SessionLogger::onFrame(const Frame& f) {
 
 void SessionLogger::onPoll(uint32_t now_ms) {
   takeEvents();
-  pollBootButton(now_ms);
 
   if (_active && now_ms - _lastFlushMs >= LOG_FLUSH_PERIOD_MS) {
     flushAll();
@@ -104,8 +106,9 @@ void SessionLogger::takeEvents() {
   DeviceEvent ev;
   bool timeChanged = false;
   while (_ctx.deviceEvents->wait(ev, 0)) {
-    if (ev.type == DeviceEventType::LINK_UP && !_active) startSession(ev.t_us);
+    if (ev.type == DeviceEventType::LINK_UP && !_active && !_paused) startSession(ev.t_us);
     if (ev.type == DeviceEventType::FC_TIME) timeChanged = true;
+    if (ev.type == DeviceEventType::COMMAND) onCommand(ev);
   }
   // app_task owns the anchor (it chooses between the sources). It applied the event before it gave
   // the event to the logger, so the state has the new anchor now.
@@ -113,6 +116,41 @@ void SessionLogger::takeEvents() {
     log_i("%s: time anchor %s to meta.txt", name(), timeSourceName(_anchor.source()));
     writeMeta();
     _lastMetaMs = millis();
+  }
+}
+
+void SessionLogger::onCommand(const DeviceEvent& ev) {
+  switch (ev.data.command.id) {
+    case DeviceCommand::LOG_PAUSE:
+      if (_paused) return;
+      _paused = true;
+      if (_active) {
+        // The rows in the buffers go to the files, then no flash writes until the resume.
+        flushAll();
+        writeMeta();
+        _active = false;
+        log_i("%s: paused, session S%04" PRIu32 " closed", name(), _session);
+      } else {
+        log_i("%s: paused (no session)", name());
+      }
+      break;
+    case DeviceCommand::LOG_RESUME: {
+      if (!_paused) return;
+      _paused = false;
+      _session = ev.data.command.session;
+      // Link up: the new session starts now. Else at the next LINK_UP.
+      if (deviceState().linkUp) {
+        startSession(ev.t_us);
+      } else {
+        log_i("%s: resumed, session S%04" PRIu32 " starts at link up", name(), _session);
+      }
+      break;
+    }
+    case DeviceCommand::LOG_PRINT_FILES:
+      printSession();
+      break;
+    case DeviceCommand::LOG_PAUSE_TOGGLE:
+      break;  // app_task changes it to LOG_PAUSE / LOG_RESUME
   }
 }
 
@@ -131,6 +169,7 @@ void SessionLogger::startSession(uint64_t t_us) {
     return;
   }
   _active = true;
+  _fileCount = 0;  // the files of an earlier session (after a resume) are flushed
   _startUs = t_us;
   _lastUs = t_us;
   _part = 1;
@@ -275,7 +314,9 @@ void SessionLogger::printStats(uint32_t now_ms) {
   const uint32_t flushes = a.flushes - b.flushes;
   const uint32_t avgUs = flushes > 0 ? uint32_t((a.flushUs - b.flushUs) / flushes) : 0;
 
-  if (!_active) {
+  if (_paused) {
+    log_i("%s: paused, frames ignored %" PRIu32, name(), a.paused - b.paused);
+  } else if (!_active) {
     log_i("%s: no session (waiting for link up), frames %" PRIu32, name(), a.noSession);
   } else {
     log_i("%s: S%04" PRIu32 " part %" PRIu32 " %" PRIu32 "/%" PRIu32 " KB | in %.1f fr/s, rows %.1f/s, %.2f KB/s"
@@ -290,19 +331,11 @@ void SessionLogger::printStats(uint32_t now_ms) {
   _flushMaxUs = 0;
 }
 
-void SessionLogger::pollBootButton(uint32_t now_ms) {
-  if (now_ms - _lastButtonMs < 50) return;  // debounce
-  const uint8_t v = digitalRead(BOOT_BUTTON_PIN);
-  if (v == LOW && _lastButton == HIGH) {
-    _lastButtonMs = now_ms;
-    printSession();
-  }
-  _lastButton = v;
-}
-
 void SessionLogger::printSession() {
   if (!_active) {
-    Serial.println("--- no session ---");
+    Serial.printf("--- no session (%s) ---\n", _paused ? "paused" : "waiting for link up");
+    Serial.printf("--- fs: %u KB used of %u KB, quota %u %% ---\n", unsigned(_ctx.logs->usedBytes() / 1024),
+                  unsigned(totalBytes() / 1024), unsigned(_ctx.settings.logQuotaPct));
     return;
   }
   flushAll();

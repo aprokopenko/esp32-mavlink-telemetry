@@ -4,6 +4,7 @@
 #include <inttypes.h>
 #include <time.h>
 
+#include "boot_button.h"
 #include "config.h"
 #include "rtos_lock.h"
 
@@ -14,6 +15,7 @@ EventBus* s_loggerEvents = nullptr;
 DeviceState s_state{};
 // The writer (app_task) changes s_state under the lock; readers copy it under the lock.
 RtosLock s_stateLock;
+BootButton s_button(BOOT_BUTTON_PIN, BOOT_DEBOUNCE_MS, BOOT_LONG_PRESS_MS);
 
 // "2026-12-16 12:34:56.789 UTC"
 void formatUtc(uint64_t utc_ms, char* out, size_t len) {
@@ -52,9 +54,34 @@ bool apply(const DeviceEvent& ev) {
     case DeviceEventType::FC_TIME:
       return s_state.timeAnchor.offer(TimeSource::FC, ev.data.fcTime.utc_ms, ev.t_us);
     case DeviceEventType::COMMAND:
-      return false;  // stage 5
+      if (ev.data.command.id == DeviceCommand::LOG_PAUSE) s_state.logPaused = true;
+      if (ev.data.command.id == DeviceCommand::LOG_RESUME) {
+        s_state.logPaused = false;
+        s_state.counters.session = ev.data.command.session;
+      }
+      return false;
   }
   return false;
+}
+
+// Makes a command ready to apply. Returns false when it changes nothing (pause when paused).
+// LOG_PAUSE_TOGGLE -> LOG_PAUSE / LOG_RESUME. LOG_RESUME gets the number of the new session (NVS).
+bool prepareCommand(DeviceEvent& ev) {
+  DeviceEvent::Command& cmd = ev.data.command;
+  if (cmd.id == DeviceCommand::LOG_PAUSE_TOGGLE) {
+    cmd.id = s_state.logPaused ? DeviceCommand::LOG_RESUME : DeviceCommand::LOG_PAUSE;
+  }
+  if (cmd.id == DeviceCommand::LOG_PAUSE && s_state.logPaused) return false;
+  if (cmd.id == DeviceCommand::LOG_RESUME) {
+    if (!s_state.logPaused) return false;
+    cmd.session = sessionCounterNext();
+    if (cmd.session == 0) {
+      // NVS failed: go on with the next number, but it can be used again after a restart.
+      cmd.session = s_state.counters.session + 1;
+      log_e("session counter: NVS write failed, session %" PRIu32 " is not saved", cmd.session);
+    }
+  }
+  return true;
 }
 
 void print(const DeviceEvent& ev, bool anchorChanged) {
@@ -82,7 +109,12 @@ void print(const DeviceEvent& ev, bool anchorChanged) {
       log_i("event %.3f s %s: %s", t_s, name, utc);
       break;
     case DeviceEventType::COMMAND:
-      log_i("event %.3f s %s", t_s, name);
+      if (ev.data.command.id == DeviceCommand::LOG_RESUME) {
+        log_i("event %.3f s %s: %s, new session %" PRIu32, t_s, name, deviceCommandName(ev.data.command.id),
+              ev.data.command.session);
+      } else {
+        log_i("event %.3f s %s: %s", t_s, name, deviceCommandName(ev.data.command.id));
+      }
       break;
   }
 
@@ -93,18 +125,50 @@ void print(const DeviceEvent& ev, bool anchorChanged) {
   }
 }
 
+// One event: apply, print, give to the logger.
+void handle(DeviceEvent& ev) {
+  // app_task is the only writer of s_state: prepareCommand() reads it without the lock.
+  if (ev.type == DeviceEventType::COMMAND && !prepareCommand(ev)) return;
+
+  s_stateLock.lock();
+  const bool anchorChanged = apply(ev);
+  s_stateLock.unlock();
+  // The print of the diagnostic command is the files list itself.
+  if (!(ev.type == DeviceEventType::COMMAND && ev.data.command.id == DeviceCommand::LOG_PRINT_FILES)) {
+    print(ev, anchorChanged);
+  }
+  s_loggerEvents->post(ev);
+}
+
+DeviceEvent commandEvent(DeviceCommand id) {
+  DeviceEvent ev{};
+  ev.type = DeviceEventType::COMMAND;
+  ev.t_us = static_cast<uint64_t>(esp_timer_get_time());
+  ev.data.command.id = id;
+  return ev;
+}
+
 void appTask(void*) {
   DeviceEvent ev;
   uint32_t lastDrops = 0;
   uint32_t lastLoggerDrops = 0;
+  s_button.begin();
   for (;;) {
-    if (!s_bus->wait(ev, APP_TASK_WAIT_MS)) continue;
+    switch (s_button.poll(millis())) {
+      case BootButton::Press::SHORT:
+        ev = commandEvent(DeviceCommand::LOG_PAUSE_TOGGLE);
+        handle(ev);
+        break;
+      case BootButton::Press::LONG:
+        ev = commandEvent(DeviceCommand::LOG_PRINT_FILES);
+        handle(ev);
+        break;
+      case BootButton::Press::NONE:
+        break;
+    }
 
-    s_stateLock.lock();
-    const bool anchorChanged = apply(ev);
-    s_stateLock.unlock();
-    print(ev, anchorChanged);
-    s_loggerEvents->post(ev);
+    if (!s_bus->wait(ev, APP_TASK_WAIT_MS)) continue;
+    handle(ev);
 
     const uint32_t drops = s_bus->drops();
     if (drops != lastDrops) {

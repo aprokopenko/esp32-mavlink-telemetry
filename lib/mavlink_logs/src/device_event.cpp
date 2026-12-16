@@ -12,3 +12,13 @@ const char* deviceEventTypeName(DeviceEventType type) {
   }
   return "?";
 }
+
+const char* deviceCommandName(DeviceCommand cmd) {
+  switch (cmd) {
+    case DeviceCommand::LOG_PAUSE_TOGGLE: return "log_pause_toggle";
+    case DeviceCommand::LOG_PAUSE: return "log_pause";
+    case DeviceCommand::LOG_RESUME: return "log_resume";
+    case DeviceCommand::LOG_PRINT_FILES: return "log_print_files";
+  }
+  return "?";
+}
