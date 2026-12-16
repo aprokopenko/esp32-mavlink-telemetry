@@ -10,6 +10,6 @@
 // Returns nullptr when the msgid is not in the dialect.
 const mavlink_message_info_t* msgMetaFind(uint32_t msgid);
 
-// Number of messages in the dialect and access by index (sorted by msgid). For tests and listings.
+// Number of messages in the dialect and access by index (sorted by msgid). Only tests use them.
 size_t msgMetaCount();
 const mavlink_message_info_t& msgMetaAt(size_t index);

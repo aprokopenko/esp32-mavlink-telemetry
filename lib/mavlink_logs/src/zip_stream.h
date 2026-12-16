@@ -24,7 +24,7 @@ public:
   // Returns false when the bytes cannot go out (for example, the HTTP client closed the connection).
   using WriteFn = bool (*)(void* ctx, const uint8_t* data, size_t len);
 
-  // Path in the archive, for example "S0007/ATTITUDE.001.csv". ASCII, '/' between folders.
+  // Path in the archive, for example "S0007/001/ATTITUDE.csv". ASCII, '/' between folders.
   static constexpr size_t NAME_MAX_LEN = 63;
 
   struct Entry {

@@ -1,7 +1,7 @@
 #pragma once
 // meta.txt of a session: INI text. The logger writes the full file again on each change
 // (meta.tmp, then rename), so the file is always complete. Python reads it with configparser
-// (note: configparser makes the keys lowercase), the web page with a small parser.
+// (note: configparser makes the keys lowercase), the firmware with sessionMetaParse().
 //
 //   [session]
 //   number = 7

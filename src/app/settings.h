@@ -1,6 +1,6 @@
 #pragma once
 // Settings in NVS (namespace "settings"). A key that is not in NVS, or has a value out of range,
-// gets the default from config.h. No API to change them yet (later: web page).
+// gets the default from config.h. No API to change them.
 // Also the start counters (namespace "counters"): boot and session.
 
 #include <stdint.h>
@@ -18,7 +18,7 @@ Settings settingsLoad();
 
 struct StartCounters {
   uint32_t boot;     // +1 on each start
-  uint32_t session;  // +1 on each start and on each "delete all logs" (stage 5)
+  uint32_t session;  // +1 on each start and on each "delete all logs"
 };
 
 // +1 to both counters, writes them to NVS and returns the new values (the first start gives 1 and 1).

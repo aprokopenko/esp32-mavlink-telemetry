@@ -1,9 +1,9 @@
 #pragma once
 // Outgoing frames to the FC. Producers in any task push a message (msgid + payload, see mavMessage()),
 // fc_link_task pops it, sets sysid / compid / seq / CRC (MavEncoder) and writes it to the UART.
-// So the UART has one writer, and a check of outgoing commands (later: phone whitelist) is in one place.
+// So the UART has one writer, and a check of outgoing commands is in one place.
 //
-// Producers: later app_task (whitelisted commands from the web / phone).
+// No task pushes to the queue yet: it is the entry point for future outgoing commands.
 // The own HEARTBEAT and the stream rate requests do not use the queue: they are made in fc_link_task
 // (the requester needs each COMMAND_ACK and the link up / down), and fc_link_task sends them directly.
 

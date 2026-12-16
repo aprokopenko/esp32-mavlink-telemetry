@@ -20,9 +20,6 @@ public:
   // Call it from one task only (setup or the handlers task: AbstractStreamConsumer::begin).
   FrameRingReader* openReader();
 
-  uint64_t written() const { return _ring.written(); }
-  size_t capacity() const { return _ring.capacity(); }
-
 private:
   RtosLock _lock;
   FrameRing _ring{_lock};

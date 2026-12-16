@@ -1,7 +1,7 @@
 #pragma once
 // Snapshot of the telemetry: the last frame and the counters of each (sysid, compid, msgid).
 // One writer (the FC link task): update() for each frame, tick() often (each loop).
-// Many readers (status, later web inspector, LoRa): they get copies, under the lock.
+// Many readers (status, web handlers): they get copies, under the lock.
 
 #include <stddef.h>
 #include <stdint.h>

@@ -2,8 +2,8 @@
 // Session logger: the only writer of the session folder on the log partition (see log_paths.h).
 // - The session starts at the first LINK_UP after power on (event from app_task). Frames before it
 //   are not logged (counted). A link down / up later is the same session.
-// - Each message type -> its own CSV file in the folder of the current part: <part>/<NAME>.csv, with
-//   a header in each file. Rows: csv_row. Max rate: rate table, other messages: settings.logMaxHzDefault.
+// - Each message type -> its own CSV file in the folder of the current part (for example
+//   /S0007/001/ATTITUDE.csv), with a header in each file. Rows: csv_row. Max rate: rate table, other messages: settings.logMaxHzDefault.
 // - Rows wait in a buffer of the message (PSRAM). The buffer goes to the file (open-append-close)
 //   when it is full or each LOG_FLUSH_PERIOD_MS.
 // - Part = all files together reach settings.logPartKb: all files go to the next part folder at one time.
@@ -99,8 +99,6 @@ private:
   void deleteAllSessions();
   void publishStatus();
 
-  // Diagnostic (long press of BOOT): the session files, meta.txt, the used space.
-  void printSession();
 
   RateLimiter _limiter{nullptr, 0.0f};
   MsgFile* _files = nullptr;  // LOG_MSG_FILES_MAX, PSRAM

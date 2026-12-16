@@ -35,9 +35,6 @@ public:
   // Returns the frame length. 0: msgid is not in the dialect (msg is not changed, seq is not used).
   size_t encode(mavlink_message_t& msg, uint8_t* out);
 
-  uint8_t sysid() const { return _sysid; }
-  uint8_t compid() const { return _compid; }
-
 private:
   uint8_t _sysid;
   uint8_t _compid;

@@ -1,5 +1,5 @@
 #pragma once
-// Byte stream to and from the FC. UART now; a fake in tests; maybe UDP later.
+// Byte stream to and from the FC. The implementation is UartLink.
 
 #include <stddef.h>
 #include <stdint.h>

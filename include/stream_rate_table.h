@@ -2,7 +2,7 @@
 // Rate table of the FC streams (see stream_rate_source.h). One rate for each group.
 // The ESP requests these rates from the FC after each link up, and the log keeps not more than these rates.
 // Messages that are not here are logged when they come, not more than LOG_MAX_HZ_DEFAULT.
-// Budget: ~70 frames/s for 30 min of log (PLAN.md). This table: ~53 frames/s + HEARTBEAT + STATUSTEXT.
+// This table: ~53 frames/s + HEARTBEAT + STATUSTEXT.
 
 #include "mav.h"
 #include "stream_rate_source.h"

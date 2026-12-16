@@ -18,7 +18,7 @@ ConstStreamRates::ConstStreamRates(const StreamRateGroup* groups, size_t groupCo
 }
 
 StreamRate ConstStreamRates::at(size_t i) const {
-  // The table is small (~30 messages): a scan of the groups is fast enough.
+  // The table is small (~20 messages): a scan of the groups is fast enough.
   for (size_t g = 0; g < _groupCount; ++g) {
     if (i < _groups[g].count) return StreamRate{_groups[g].msgids[i], _groups[g].hz};
     i -= _groups[g].count;

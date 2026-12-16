@@ -7,7 +7,7 @@
 #include "time_anchor.h"
 
 struct DeviceState {
-  Settings settings;       // read at start; not changed yet
+  Settings settings;       // read at start; not changed
   StartCounters counters;  // boot number of this start; session = the current session (new after a resume)
   bool logPaused;          // BOOT button / web; not kept after a restart
 

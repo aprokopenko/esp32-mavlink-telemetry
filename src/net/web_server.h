@@ -4,7 +4,7 @@
 //   GET  /api/status                      link, logger, space, time anchor
 //   GET  /api/sessions                    session folders with meta.txt values
 //   GET  /api/files?session=S0007         files of a session
-//   GET  /api/file?session=S0007&name=ATTITUDE.001.csv
+//   GET  /api/file?session=S0007&name=001/ATTITUDE.csv
 //   GET  /api/zip?session=S0007 | ?all=1  ZIP (store); "all" is without the current session
 //   POST /api/time?utc_ms=...             browser time -> time anchor
 //   POST /api/log?action=pause|resume

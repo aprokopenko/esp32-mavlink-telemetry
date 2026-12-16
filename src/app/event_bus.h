@@ -1,6 +1,6 @@
 #pragma once
 // Event bus: one FreeRTOS queue of DeviceEvent to app_task. app_task is the only reader
-// and the only owner of DeviceState. Writers: fc_link_task now; later the web (commands).
+// and the only owner of DeviceState. Writers: fc_link_task and the web (commands).
 
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>

@@ -2,8 +2,8 @@
 // Rate table of the FC streams. One rate for each message: the ESP requests this rate from the FC
 // (SET_MESSAGE_INTERVAL) and the log keeps not more than this rate (RateLimiter).
 //
-// StreamRateSource gives the table. Now: ConstStreamRates (a const table in include/stream_rate_table.h).
-// Later: a table from NVS or from the web page.
+// StreamRateSource gives the table. The firmware uses ConstStreamRates (a const table in
+// include/stream_rate_table.h).
 
 #include <stddef.h>
 #include <stdint.h>

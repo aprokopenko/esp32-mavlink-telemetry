@@ -1,8 +1,8 @@
 #pragma once
 // A handler of the telemetry: anything that the handlers task runs.
 // - AbstractStreamConsumer (abstract_stream_consumer.h): a handler that reads each frame of the stream
-//   (CSV log, event log; later tlog, UDP, SD).
-// - Other handlers read only the snapshot in the store (later: status, web inspector, LoRa).
+//   (for example SessionLogger).
+// - Other handlers can read only the snapshot in the store.
 // To add a handler: write the class and add it to handlers_registry.cpp.
 
 #include <LittleFS.h>

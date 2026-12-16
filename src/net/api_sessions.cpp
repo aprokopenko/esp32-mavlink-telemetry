@@ -144,7 +144,7 @@ bool webForEachSessionFile(uint32_t session, SessionFileFn fn, void* ctx) {
       if (f) go = fn(ctx, base, 0, f);
       f.close();
     } else if (logParsePartDir(base, part)) {
-      // A part folder has ~20 files: open each for the size is cheap here.
+      // A part folder has ~20 files: opening each one for its size is cheap.
       fs::File pd = logs.open(path);
       for (fs::File f = pd ? pd.openNextFile() : fs::File(); go && f; f = pd.openNextFile()) {
         yield.step();

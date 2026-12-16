@@ -28,7 +28,7 @@ struct RotationInput {
 struct RotationAction {
   enum Kind : uint8_t {
     NONE,            // used space is in the quota
-    DELETE_PART,     // delete all files <session>/*.<part>.csv
+    DELETE_PART,     // delete the folder <session>/<part>
     DELETE_SESSION,  // delete the folder <session> (it has no parts and it is not the current session)
     STUCK,           // above the quota, but only the current part is left: nothing to delete
   };

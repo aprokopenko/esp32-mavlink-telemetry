@@ -187,9 +187,6 @@ void SessionLogger::onCommand(const DeviceEvent& ev) {
       }
       break;
     }
-    case DeviceCommand::LOG_PRINT_FILES:
-      printSession();
-      break;
     case DeviceCommand::LOG_DELETE_SESSION: {
       const uint32_t session = ev.data.command.session;
       if (_active && session == _session) {
@@ -404,49 +401,6 @@ void SessionLogger::printStats(uint32_t now_ms) {
   _flushMaxUs = 0;
 }
 
-void SessionLogger::printSession() {
-  if (!_active) {
-    Serial.printf("--- no session (%s) ---\n", _paused ? "paused" : "waiting for link up");
-    Serial.printf("--- fs: %u KB used of %u KB, quota %u %% ---\n", unsigned(_ctx.logs->usedBytes() / 1024),
-                  unsigned(totalBytes() / 1024), unsigned(_ctx.settings.logQuotaPct));
-    return;
-  }
-  flushAll();
-  writeMeta();
-
-  char dir[LOG_PATH_MAX];
-  logSessionDir(dir, sizeof(dir), _session);
-  Serial.printf("--- %s ---\n", dir);
-  fs::File d = _ctx.logs->open(dir);
-  bool isDir = false;
-  for (String s = d ? d.getNextFileName(&isDir) : String(); s.length() > 0; s = d.getNextFileName(&isDir)) {
-    Serial.printf("  %s%s\n", logBaseName(s.c_str()), isDir ? "/" : "");
-  }
-  if (d) d.close();
-
-  logPartDir(dir, sizeof(dir), _session, _part);
-  Serial.printf("--- %s (current part) ---\n", dir);
-  d = _ctx.logs->open(dir);
-  for (fs::File f = d ? d.openNextFile() : fs::File(); f; f = d.openNextFile()) {
-    Serial.printf("%8u  %s\n", unsigned(f.size()), f.name());
-    f.close();
-  }
-  if (d) d.close();
-
-  char path[LOG_PATH_MAX];
-  logSessionFile(path, sizeof(path), _session, LOG_META_FILE);
-  fs::File m = _ctx.logs->open(path, FILE_READ);
-  if (m) {
-    Serial.printf("--- %s ---\n", path);
-    uint8_t buf[256];
-    size_t n;
-    while ((n = m.read(buf, sizeof(buf))) > 0) Serial.write(buf, n);
-    m.close();
-  }
-  Serial.printf("--- fs: %u KB used of %u KB, quota %u %% ---\n", unsigned(_ctx.logs->usedBytes() / 1024),
-                unsigned(totalBytes() / 1024), unsigned(_ctx.settings.logQuotaPct));
-}
-
 uint64_t SessionLogger::totalBytes() const {
 #if defined(LOG_ROTATION_TEST)
   return uint64_t(LOG_TEST_TOTAL_KB) * 1024;
@@ -473,7 +427,7 @@ void SessionLogger::rotate() {
     in.sessions = _scan;
     in.sessionCount = scanSessions();
     const RotationAction a = rotationNext(in);
-    // STUCK: above the quota, but only the current part is left. Not a real case now: ignored.
+    // STUCK: above the quota, but only the current part is left. Nothing to delete: ignored.
     if (a.kind != RotationAction::DELETE_PART && a.kind != RotationAction::DELETE_SESSION) return;
 
     const int64_t t0 = esp_timer_get_time();

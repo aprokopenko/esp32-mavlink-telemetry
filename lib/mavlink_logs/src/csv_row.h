@@ -6,7 +6,7 @@
 // - uint8_t[] / int8_t[] with CSV_HEX_ARRAY_MIN or more items (binary data, ids): one column "name",
 //   2 lowercase hex digits for each byte, all bytes (for example "0a1bff00");
 // - char[]: text in double quotes, " -> "", control bytes -> '?';
-// - float: %.7g, double: %.15g (as in the plan; an exact round trip needs %.9g / %.17g), integers: decimal.
+// - float: %.7g, double: %.15g (short text; an exact round trip needs %.9g / %.17g), integers: decimal.
 // Each line ends with '\n'.
 
 #include <stddef.h>
@@ -19,7 +19,7 @@ constexpr unsigned CSV_HEX_ARRAY_MIN = 11;
 
 // Buffer size that is enough for the header and for any row of any message of the dialect.
 // test_csv_row checks it against all messages.
-constexpr size_t CSV_ROW_MAX = 2048;  // now: max header 1339 B, max row 949 B
+constexpr size_t CSV_ROW_MAX = 2048;  // max header 1339 B, max row 949 B at this time
 
 // Write the header line to buf. Returns the length (without the '\0'), or 0 when buf is too small.
 size_t csvHeader(const mavlink_message_info_t& info, char* buf, size_t size);

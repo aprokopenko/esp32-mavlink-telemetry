@@ -15,7 +15,7 @@ EventBus* s_loggerEvents = nullptr;
 DeviceState s_state{};
 // The writer (app_task) changes s_state under the lock; readers copy it under the lock.
 RtosLock s_stateLock;
-BootButton s_button(BOOT_BUTTON_PIN, BOOT_DEBOUNCE_MS, BOOT_LONG_PRESS_MS);
+BootButton s_button(BOOT_BUTTON_PIN, BOOT_DEBOUNCE_MS);
 
 // "2026-12-16 12:34:56.789 UTC"
 void formatUtc(uint64_t utc_ms, char* out, size_t len) {
@@ -169,10 +169,7 @@ void handle(DeviceEvent& ev) {
   s_stateLock.lock();
   const bool anchorChanged = apply(ev);
   s_stateLock.unlock();
-  // The print of the diagnostic command is the files list itself.
-  if (!(ev.type == DeviceEventType::COMMAND && ev.data.command.id == DeviceCommand::LOG_PRINT_FILES)) {
-    print(ev, anchorChanged);
-  }
+  print(ev, anchorChanged);
   s_loggerEvents->post(ev);
 }
 
@@ -182,17 +179,9 @@ void appTask(void*) {
   uint32_t lastLoggerDrops = 0;
   s_button.begin();
   for (;;) {
-    switch (s_button.poll(millis())) {
-      case BootButton::Press::SHORT:
-        ev = commandEvent(DeviceCommand::LOG_PAUSE_TOGGLE);
-        handle(ev);
-        break;
-      case BootButton::Press::LONG:
-        ev = commandEvent(DeviceCommand::LOG_PRINT_FILES);
-        handle(ev);
-        break;
-      case BootButton::Press::NONE:
-        break;
+    if (s_button.poll(millis())) {
+      ev = commandEvent(DeviceCommand::LOG_PAUSE_TOGGLE);
+      handle(ev);
     }
 
     if (!s_bus->wait(ev, APP_TASK_WAIT_MS)) continue;

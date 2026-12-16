@@ -6,7 +6,7 @@
 #include "mav.h"
 
 struct Frame {
-  uint64_t t_us;          // ESP time (esp_timer_get_time) when the last byte came
+  uint64_t t_us;          // ESP time (esp_timer_get_time) of the UART read that gave the frame
   mavlink_message_t msg;  // decoded packet: sysid, compid, msgid, seq, payload
 };
 

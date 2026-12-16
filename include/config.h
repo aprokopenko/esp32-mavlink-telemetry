@@ -74,10 +74,12 @@ constexpr size_t FRAME_RING_CAPACITY = 1024;
 constexpr size_t TELEMETRY_STORE_CAPACITY = 64;          // keys; ~320 bytes each, in PSRAM
 constexpr uint32_t TELEMETRY_STORE_RATE_WINDOW_MS = 2000;  // Hz = frames in this window / its length
 
-// Defaults of the log settings (NVS, src/app/settings.h).
+// ---------------------------------------------------------------------------
+// Defaults of the log settings (NVS, src/app/settings.h)
+// ---------------------------------------------------------------------------
 // Max rate in the log for messages that are not in the rate table (stream_rate_table.h).
 constexpr float LOG_MAX_HZ_DEFAULT = 5.0f;
-// One log part: all files of the part together (~3 min at 5.5 KB/s).
+// One log part: all files of the part together (~6 min at the measured ~2.8 KB/s).
 constexpr uint32_t LOG_PART_KB_DEFAULT = 1024;
 // Rotation deletes the oldest part when the log partition is used above this.
 constexpr uint32_t LOG_QUOTA_PCT_DEFAULT = 90;
@@ -146,9 +148,8 @@ constexpr uint32_t FLASH_LOOP_YIELD_EVERY = 4;
 constexpr size_t WEB_META_READ_MAX = 1024;
 
 // ---------------------------------------------------------------------------
-// Other pins
+// BOOT button
 // ---------------------------------------------------------------------------
 constexpr uint8_t BOOT_BUTTON_PIN = 0;
-// BOOT: a short press pauses / resumes the log; a press of BOOT_LONG_PRESS_MS prints the session files.
+// A press pauses / resumes the log.
 constexpr uint32_t BOOT_DEBOUNCE_MS = 50;
-constexpr uint32_t BOOT_LONG_PRESS_MS = 1000;

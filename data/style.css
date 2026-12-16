@@ -100,7 +100,7 @@ main { max-width: 900px; margin: 0 auto; padding: 0 16px 24px; }
 details { margin-top: 10px; }
 summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 
-button, .button {
+button {
   font: inherit;
   font-size: 14px;
   padding: 7px 14px;
@@ -113,9 +113,9 @@ button, .button {
   display: inline-block;
 }
 button:disabled { opacity: .5; cursor: default; }
-button.ghost, .button.ghost { background: transparent; color: var(--accent); }
+button.ghost { background: transparent; color: var(--accent); }
 button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
-button.small, .button.small { padding: 3px 9px; font-size: 13px; }
+button.small { padding: 3px 9px; font-size: 13px; }
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

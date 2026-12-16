@@ -19,7 +19,6 @@ enum class DeviceCommand : uint8_t {
   LOG_PAUSE_TOGGLE,  // from the button; app_task changes it to LOG_PAUSE or LOG_RESUME
   LOG_PAUSE,         // close the session, ignore the frames
   LOG_RESUME,        // start a new session (data.command.session)
-  LOG_PRINT_FILES,   // diagnostic: print the files of the session to Serial
   LOG_DELETE_SESSION,  // delete the folder of data.command.session (not the current session)
   LOG_DELETE_ALL,      // app_task: pause, delete all sessions, then resume when it was not paused
 };
@@ -58,5 +57,5 @@ struct DeviceEvent {
 // "link_up", "link_down", "armed", "disarmed", "mode_changed", "fc_time", "browser_time", "command".
 const char* deviceEventTypeName(DeviceEventType type);
 
-// "log_pause_toggle", "log_pause", "log_resume", "log_print_files", "log_delete_session", "log_delete_all".
+// "log_pause_toggle", "log_pause", "log_resume", "log_delete_session", "log_delete_all".
 const char* deviceCommandName(DeviceCommand cmd);
