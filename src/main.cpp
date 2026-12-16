@@ -3,10 +3,12 @@
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 
+#include "app/log_output.h"
 #include "app/rtos_lock.h"
 #include "config.h"
 #include "link/fc_link_task.h"
 #include "link/frame_stream.h"
+#include "link/tx_queue.h"
 #include "link/uart_link.h"
 #include "handlers/handlers_task.h"
 #include "storage/fs_mount.h"
@@ -14,7 +16,8 @@
 
 namespace {
 FrameStream s_frames;
-UartLink s_link(FC_UART_NUM, FC_TX_PIN, FC_RX_PIN, FC_BAUD, FC_RX_BUFFER_SIZE);
+UartLink s_link(FC_UART_NUM, FC_TX_PIN, FC_RX_PIN, FC_BAUD, FC_RX_BUFFER_SIZE, FC_TX_BUFFER_SIZE);
+TxQueue s_txQueue;
 RtosLock s_telemetryStoreLock;
 TelemetryStore s_telemetryStore(s_telemetryStoreLock, TELEMETRY_STORE_RATE_WINDOW_MS);
 
@@ -34,6 +37,7 @@ void setup() {
   // Arduino log output (log_e, log_i, ...) to native USB, not to UART0.
   // UART0 is the FC link in the SITL env.
   Serial.setDebugOutput(true);
+  logOutputToSerial();
   delay(1500);  // time for the USB monitor to connect
 
   Serial.printf("\nmavlink-telemetry: build %s %s, FC UART%u RX=%d TX=%d %lu baud\n", __DATE__,
@@ -53,8 +57,13 @@ void setup() {
     return;
   }
 
+  if (!s_txQueue.begin(TX_QUEUE_DEPTH)) {
+    log_e("tx queue: no memory, stop");
+    return;
+  }
+
   if (!s_link.begin()) log_e("FC UART%u: begin failed", FC_UART_NUM);
-  if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore)) log_e("fc_link task: start failed");
+  if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore, s_txQueue)) log_e("fc_link task: start failed");
 
   if (!logsOk) {
     log_e("no log partition: handlers task not started");

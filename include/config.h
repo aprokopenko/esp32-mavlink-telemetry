@@ -21,10 +21,25 @@ constexpr uint8_t FC_TX_PIN = 17;
 
 constexpr uint32_t FC_BAUD = 57600;
 constexpr size_t FC_RX_BUFFER_SIZE = 4096;
+// UART driver TX buffer: write() returns at once, the FC link task does not wait for the line
+// (a burst of ~20 SET_MESSAGE_INTERVAL commands is ~1 KB = ~180 ms at 57600).
+constexpr size_t FC_TX_BUFFER_SIZE = 1024;
 // The FC link task sleeps this time when the UART has no data. It is also the max error of t_us.
 constexpr uint32_t FC_LINK_POLL_MS = 5;
-// Link statistics to Serial.
-constexpr uint32_t FC_LINK_REPORT_MS = 1000;
+// Link statistics to Serial: counters of the last period. Link up / down is printed at once.
+constexpr uint32_t FC_LINK_REPORT_MS = 10000;
+// Link down when no HEARTBEAT of the FC autopilot comes during this time.
+constexpr uint32_t FC_LINK_TIMEOUT_MS = 3000;
+
+// ---------------------------------------------------------------------------
+// Own MAVLink identity and outgoing frames
+// ---------------------------------------------------------------------------
+// Not 255: ArduPilot takes SYSID_MYGCS (255) as the GCS, and a lost ESP heartbeat could start GCS failsafe.
+constexpr uint8_t MAV_SELF_SYSID = 254;
+constexpr uint8_t MAV_SELF_COMPID = 1;
+constexpr uint32_t MAV_HEARTBEAT_PERIOD_MS = 1000;
+// Outgoing messages from other tasks to fc_link_task (~290 bytes each, internal RAM).
+constexpr size_t TX_QUEUE_DEPTH = 16;
 
 // ---------------------------------------------------------------------------
 // Storage (labels must match partitions/16mb_logs.csv)

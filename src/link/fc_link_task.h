@@ -1,11 +1,13 @@
 #pragma once
-// FC link task: the only writer of the frame stream.
-// Reads bytes from the ByteLink, parses MAVLink 2, gives each frame to the FrameStream (stream)
-// and to the TelemetryStore (snapshot). The only writer of both.
+// FC link task: the only reader and writer of the ByteLink.
+// RX: parses MAVLink 2, gives each frame to the FrameStream (stream) and to the TelemetryStore
+// (snapshot); the only writer of both. Watches the HEARTBEAT of the FC (link up / down).
+// TX: own HEARTBEAT each MAV_HEARTBEAT_PERIOD_MS, and the messages from the TxQueue.
 
 #include "byte_link.h"
 #include "frame_stream.h"
 #include "telemetry_store.h"
+#include "tx_queue.h"
 
 // Starts the task. The objects must live for the full program run.
-bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store);
+bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store, TxQueue& tx);
