@@ -114,9 +114,11 @@ void appTask(void*) {
 
 }  // namespace
 
-bool appTaskStart(EventBus& bus) {
+bool appTaskStart(EventBus& bus, const Settings& settings, const StartCounters& counters) {
   if (!s_stateLock.begin()) return false;
   s_bus = &bus;
+  s_state.settings = settings;
+  s_state.counters = counters;
   const BaseType_t status =
     xTaskCreatePinnedToCore(appTask, "app", APP_TASK_STACK, nullptr, APP_TASK_PRIO, nullptr, APP_TASK_CORE);
   return status == pdPASS;

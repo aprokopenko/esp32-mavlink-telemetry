@@ -6,7 +6,8 @@
 #include "event_bus.h"
 
 // Starts the task. The bus must live for the full program run.
-bool appTaskStart(EventBus& bus);
+// settings and counters are the first values of the state (read in setup()).
+bool appTaskStart(EventBus& bus, const Settings& settings, const StartCounters& counters);
 
-// A copy of the current state. Any task.
+// A copy of the current state. Any task, after appTaskStart().
 DeviceState deviceState();

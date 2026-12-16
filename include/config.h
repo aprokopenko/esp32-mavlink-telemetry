@@ -69,9 +69,13 @@ constexpr size_t FRAME_RING_CAPACITY = 1024;
 constexpr size_t TELEMETRY_STORE_CAPACITY = 64;          // keys; ~320 bytes each, in PSRAM
 constexpr uint32_t TELEMETRY_STORE_RATE_WINDOW_MS = 2000;  // Hz = frames in this window / its length
 
+// Defaults of the log settings (NVS, src/app/settings.h).
 // Max rate in the log for messages that are not in the rate table (stream_rate_table.h).
-// Setting log.max_hz_default later.
 constexpr float LOG_MAX_HZ_DEFAULT = 5.0f;
+// One log part: all files of the part together (~3 min at 5.5 KB/s).
+constexpr uint32_t LOG_PART_KB_DEFAULT = 1024;
+// Rotation deletes the oldest part when the log partition is used above this.
+constexpr uint32_t LOG_QUOTA_PCT_DEFAULT = 90;
 // Prototype: the message table to Serial.
 constexpr uint32_t PROTO_STATUS_PERIOD_MS = 5000;
 

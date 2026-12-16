@@ -6,6 +6,7 @@
 #include "app/app_task.h"
 #include "app/event_bus.h"
 #include "app/log_output.h"
+#include "app/settings.h"
 #include "app/rtos_lock.h"
 #include "config.h"
 #include "link/fc_link_task.h"
@@ -71,8 +72,13 @@ void setup() {
     log_e("event bus: no memory, stop");
     return;
   }
+  StartCounters counters;
+  if (!startCountersNext(counters)) log_e("start counters: NVS error, numbers are not saved");
+  log_i("boot #%u, session #%u", unsigned(counters.boot), unsigned(counters.session));
+  const Settings settings = settingsLoad();
+
   // Before the FC link task: it posts the events.
-  if (!appTaskStart(s_events)) log_e("app task: start failed");
+  if (!appTaskStart(s_events, settings, counters)) log_e("app task: start failed");
 
   if (!s_link.begin()) log_e("FC UART%u: begin failed", FC_UART_NUM);
   if (!fcLinkTaskStart(s_link, s_frames, s_telemetryStore, s_txQueue, s_streamRates, s_events)) log_e("fc_link task: start failed");

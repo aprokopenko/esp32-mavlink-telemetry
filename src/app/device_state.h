@@ -4,9 +4,13 @@
 
 #include <stdint.h>
 
+#include "settings.h"
 #include "time_anchor.h"
 
 struct DeviceState {
+  Settings settings;       // read at start; not changed yet
+  StartCounters counters;  // boot and session numbers of this start
+
   // FC link and the FC state (from the events of FcStateMonitor).
   bool linkUp;
   uint8_t fcSysid;
