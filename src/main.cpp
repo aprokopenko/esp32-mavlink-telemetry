@@ -15,6 +15,8 @@
 #include "link/uart_link.h"
 #include "stream_rate_table.h"
 #include "handlers/handlers_task.h"
+#include "net/web_server.h"
+#include "net/wifi_ap.h"
 #include "storage/fs_mount.h"
 #include "telemetry_store.h"
 
@@ -89,6 +91,12 @@ void setup() {
   } else if (!handlersTaskStart(HandlerContext{&s_frames, &logFS, &s_telemetryStore, &s_streamRates, settings,
                                                counters, &s_loggerEvents})) {
     log_e("handlers task: start failed");
+  }
+
+  if (!wifiApStart()) {
+    log_e("wifi: no AP, no web");
+  } else if (!logsOk || !webServerStart(WebContext{&logFS, &wwwFS, &s_events})) {
+    log_e("web: not started");
   }
 }
 

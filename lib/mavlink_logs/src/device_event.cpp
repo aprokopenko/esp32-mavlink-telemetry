@@ -8,6 +8,7 @@ const char* deviceEventTypeName(DeviceEventType type) {
     case DeviceEventType::DISARMED: return "disarmed";
     case DeviceEventType::MODE_CHANGED: return "mode_changed";
     case DeviceEventType::FC_TIME: return "fc_time";
+    case DeviceEventType::BROWSER_TIME: return "browser_time";
     case DeviceEventType::COMMAND: return "command";
   }
   return "?";
@@ -19,6 +20,8 @@ const char* deviceCommandName(DeviceCommand cmd) {
     case DeviceCommand::LOG_PAUSE: return "log_pause";
     case DeviceCommand::LOG_RESUME: return "log_resume";
     case DeviceCommand::LOG_PRINT_FILES: return "log_print_files";
+    case DeviceCommand::LOG_DELETE_SESSION: return "log_delete_session";
+    case DeviceCommand::LOG_DELETE_ALL: return "log_delete_all";
   }
   return "?";
 }

@@ -70,7 +70,7 @@ void FcStateMonitor::onSystemTime(const Frame& f) {
   DeviceEvent ev{};
   ev.type = DeviceEventType::FC_TIME;
   ev.t_us = f.t_us;
-  ev.data.fcTime.utc_ms = utc_ms;
+  ev.data.time.utc_ms = utc_ms;
   emit(ev);
 }
 

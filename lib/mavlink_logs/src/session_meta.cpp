@@ -3,6 +3,8 @@
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "msg_meta.h"
 
@@ -80,4 +82,91 @@ bool sessionMetaWrite(const SessionMeta& m, MetaWriteFn write, void* ctx) {
   }
 
   return w.ok();
+}
+
+namespace {
+
+// [begin, end) without spaces at both ends.
+void trim(const char*& begin, const char*& end) {
+  while (begin < end && (*begin == ' ' || *begin == '\t')) ++begin;
+  while (end > begin && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r')) --end;
+}
+
+bool equals(const char* begin, const char* end, const char* word) {
+  const size_t n = strlen(word);
+  return static_cast<size_t>(end - begin) == n && strncmp(begin, word, n) == 0;
+}
+
+uint64_t toNumber(const char* begin, const char* end) {
+  char buf[24];
+  const size_t n = static_cast<size_t>(end - begin) < sizeof(buf) - 1 ? static_cast<size_t>(end - begin) : sizeof(buf) - 1;
+  memcpy(buf, begin, n);
+  buf[n] = '\0';
+  return strtoull(buf, nullptr, 10);
+}
+
+}  // namespace
+
+bool sessionMetaParse(const char* text, size_t len, SessionMetaSummary& out) {
+  out = SessionMetaSummary{};
+  enum class Section { OTHER, SESSION, TIME_ANCHOR } section = Section::OTHER;
+  bool haveNumber = false;
+  TimeSource anchorSource = TimeSource::NONE;
+  uint64_t anchorUtc = 0;
+  uint64_t anchorUs = 0;
+
+  const char* p = text;
+  const char* textEnd = text + len;
+  while (p < textEnd) {
+    const char* lineEnd = static_cast<const char*>(memchr(p, '\n', static_cast<size_t>(textEnd - p)));
+    if (lineEnd == nullptr) lineEnd = textEnd;
+    const char* b = p;
+    const char* e = lineEnd;
+    p = lineEnd + 1;
+    trim(b, e);
+    if (b == e) continue;
+
+    if (*b == '[') {
+      if (equals(b, e, "[session]")) {
+        section = Section::SESSION;
+      } else if (equals(b, e, "[time_anchor]")) {
+        section = Section::TIME_ANCHOR;
+      } else {
+        section = Section::OTHER;
+      }
+      continue;
+    }
+    const char* eq = static_cast<const char*>(memchr(b, '=', static_cast<size_t>(e - b)));
+    if (eq == nullptr || section == Section::OTHER) continue;
+    const char* kb = b;
+    const char* ke = eq;
+    const char* vb = eq + 1;
+    const char* ve = e;
+    trim(kb, ke);
+    trim(vb, ve);
+
+    if (section == Section::SESSION) {
+      if (equals(kb, ke, "number")) {
+        out.session = static_cast<uint32_t>(toNumber(vb, ve));
+        haveNumber = true;
+      } else if (equals(kb, ke, "boot")) {
+        out.boot = static_cast<uint32_t>(toNumber(vb, ve));
+      } else if (equals(kb, ke, "start_t_us")) {
+        out.startUs = toNumber(vb, ve);
+      } else if (equals(kb, ke, "end_t_us")) {
+        out.endUs = toNumber(vb, ve);
+      }
+    } else {
+      if (equals(kb, ke, "source")) {
+        if (equals(vb, ve, timeSourceName(TimeSource::FC))) anchorSource = TimeSource::FC;
+        if (equals(vb, ve, timeSourceName(TimeSource::BROWSER))) anchorSource = TimeSource::BROWSER;
+      } else if (equals(kb, ke, "utc_ms")) {
+        anchorUtc = toNumber(vb, ve);
+      } else if (equals(kb, ke, "t_us")) {
+        anchorUs = toNumber(vb, ve);
+      }
+    }
+  }
+  if (anchorSource != TimeSource::NONE) out.anchor.offer(anchorSource, anchorUtc, anchorUs);
+  return haveNumber;
 }

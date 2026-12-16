@@ -13,6 +13,20 @@
 #include "telemetry_store.h"
 #include "tx_queue.h"
 
+// Link counters for other tasks (web status). The task updates them each second.
+struct FcLinkStatus {
+  float bytesPerSec;
+  float framesPerSec;
+  uint32_t frames;  // totals since the start
+  uint32_t seqLost;
+  uint32_t crcErrors;
+  uint32_t rxOverflows;
+  uint32_t v1Ignored;
+};
+
+// A copy. Any task.
+FcLinkStatus fcLinkStatus();
+
 // Starts the task. The objects must live for the full program run.
 bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store, TxQueue& tx,
                     const StreamRateSource& rates, EventBus& events);

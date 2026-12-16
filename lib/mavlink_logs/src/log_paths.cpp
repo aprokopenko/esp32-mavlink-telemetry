@@ -35,8 +35,12 @@ size_t logSessionFile(char* buf, size_t size, uint32_t session, const char* file
   return result(snprintf(buf, size, "/S%04" PRIu32 "/%s", session, file), size);
 }
 
+size_t logPartDir(char* buf, size_t size, uint32_t session, uint32_t part) {
+  return result(snprintf(buf, size, "/S%04" PRIu32 "/%03" PRIu32, session, part), size);
+}
+
 size_t logPartFile(char* buf, size_t size, uint32_t session, const char* msgName, uint32_t part) {
-  return result(snprintf(buf, size, "/S%04" PRIu32 "/%s.%03" PRIu32 ".csv", session, msgName, part), size);
+  return result(snprintf(buf, size, "/S%04" PRIu32 "/%03" PRIu32 "/%s.csv", session, part, msgName), size);
 }
 
 bool logParseSessionDir(const char* name, uint32_t& session) {
@@ -44,16 +48,12 @@ bool logParseSessionDir(const char* name, uint32_t& session) {
   return parseNumber(name + 1, name + strlen(name), session);
 }
 
-bool logParsePartFile(const char* name, uint32_t& part) {
+bool logParsePartDir(const char* name, uint32_t& part) {
   if (name == nullptr) return false;
-  static const char EXT[] = ".csv";
-  const size_t extLen = sizeof(EXT) - 1;
-  const size_t len = strlen(name);
-  if (len <= extLen || strcmp(name + len - extLen, EXT) != 0) return false;
-  const char* numberEnd = name + len - extLen;
-  const char* dot = numberEnd;
-  while (dot > name && dot[-1] != '.') --dot;
-  // dot points after the last '.' before ".csv". The message name before it must not be empty.
-  if (dot <= name + 1) return false;
-  return parseNumber(dot, numberEnd, part);
+  return parseNumber(name, name + strlen(name), part);
+}
+
+const char* logBaseName(const char* path) {
+  const char* slash = strrchr(path, '/');
+  return slash != nullptr ? slash + 1 : path;
 }

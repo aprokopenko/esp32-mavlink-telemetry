@@ -52,7 +52,9 @@ bool apply(const DeviceEvent& ev) {
       s_state.mode = ev.data.mode.to;
       return false;
     case DeviceEventType::FC_TIME:
-      return s_state.timeAnchor.offer(TimeSource::FC, ev.data.fcTime.utc_ms, ev.t_us);
+      return s_state.timeAnchor.offer(TimeSource::FC, ev.data.time.utc_ms, ev.t_us);
+    case DeviceEventType::BROWSER_TIME:
+      return s_state.timeAnchor.offer(TimeSource::BROWSER, ev.data.time.utc_ms, ev.t_us);
     case DeviceEventType::COMMAND:
       if (ev.data.command.id == DeviceCommand::LOG_PAUSE) s_state.logPaused = true;
       if (ev.data.command.id == DeviceCommand::LOG_RESUME) {
@@ -105,12 +107,16 @@ void print(const DeviceEvent& ev, bool anchorChanged) {
       log_i("event %.3f s %s: %" PRIu32 " -> %" PRIu32, t_s, name, ev.data.mode.from, ev.data.mode.to);
       break;
     case DeviceEventType::FC_TIME:
-      formatUtc(ev.data.fcTime.utc_ms, utc, sizeof(utc));
+    case DeviceEventType::BROWSER_TIME:
+      formatUtc(ev.data.time.utc_ms, utc, sizeof(utc));
       log_i("event %.3f s %s: %s", t_s, name, utc);
       break;
     case DeviceEventType::COMMAND:
       if (ev.data.command.id == DeviceCommand::LOG_RESUME) {
         log_i("event %.3f s %s: %s, new session %" PRIu32, t_s, name, deviceCommandName(ev.data.command.id),
+              ev.data.command.session);
+      } else if (ev.data.command.id == DeviceCommand::LOG_DELETE_SESSION) {
+        log_i("event %.3f s %s: %s S%04" PRIu32, t_s, name, deviceCommandName(ev.data.command.id),
               ev.data.command.session);
       } else {
         log_i("event %.3f s %s: %s", t_s, name, deviceCommandName(ev.data.command.id));
@@ -125,8 +131,38 @@ void print(const DeviceEvent& ev, bool anchorChanged) {
   }
 }
 
+DeviceEvent commandEvent(DeviceCommand id) {
+  DeviceEvent ev{};
+  ev.type = DeviceEventType::COMMAND;
+  ev.t_us = static_cast<uint64_t>(esp_timer_get_time());
+  ev.data.command.id = id;
+  return ev;
+}
+
+void handle(DeviceEvent& ev);
+
+// Delete all: pause (it closes the session), delete, then resume with a new session when the log
+// was not paused before. The logger gets the three commands in this order.
+void handleDeleteAll(DeviceEvent& ev) {
+  const bool wasPaused = s_state.logPaused;
+  if (!wasPaused) {
+    DeviceEvent pause = commandEvent(DeviceCommand::LOG_PAUSE);
+    handle(pause);
+  }
+  print(ev, false);
+  s_loggerEvents->post(ev);
+  if (!wasPaused) {
+    DeviceEvent resume = commandEvent(DeviceCommand::LOG_RESUME);
+    handle(resume);
+  }
+}
+
 // One event: apply, print, give to the logger.
 void handle(DeviceEvent& ev) {
+  if (ev.type == DeviceEventType::COMMAND && ev.data.command.id == DeviceCommand::LOG_DELETE_ALL) {
+    handleDeleteAll(ev);
+    return;
+  }
   // app_task is the only writer of s_state: prepareCommand() reads it without the lock.
   if (ev.type == DeviceEventType::COMMAND && !prepareCommand(ev)) return;
 
@@ -138,14 +174,6 @@ void handle(DeviceEvent& ev) {
     print(ev, anchorChanged);
   }
   s_loggerEvents->post(ev);
-}
-
-DeviceEvent commandEvent(DeviceCommand id) {
-  DeviceEvent ev{};
-  ev.type = DeviceEventType::COMMAND;
-  ev.t_us = static_cast<uint64_t>(esp_timer_get_time());
-  ev.data.command.id = id;
-  return ev;
 }
 
 void appTask(void*) {

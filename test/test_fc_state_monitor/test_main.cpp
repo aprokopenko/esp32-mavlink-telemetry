@@ -187,7 +187,7 @@ static void test_fc_time_once_per_link_up() {
   m.onFrame(systemTime(1500 * MS, UTC_2026_MS * 1000));
   const DeviceEvent ev = expectEvent(m, DeviceEventType::FC_TIME);
   TEST_ASSERT_EQUAL_UINT64(1500 * MS, ev.t_us);
-  TEST_ASSERT_EQUAL_UINT64(UTC_2026_MS, ev.data.fcTime.utc_ms);
+  TEST_ASSERT_EQUAL_UINT64(UTC_2026_MS, ev.data.time.utc_ms);
   m.onFrame(systemTime(2500 * MS, (UTC_2026_MS + 1000) * 1000));
   expectNoEvent(m);
 

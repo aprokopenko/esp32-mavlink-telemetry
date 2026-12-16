@@ -2,25 +2,44 @@
 // Session logger: the only writer of the session folder on the log partition (see log_paths.h).
 // - The session starts at the first LINK_UP after power on (event from app_task). Frames before it
 //   are not logged (counted). A link down / up later is the same session.
-// - Each message type -> its own CSV file of the current part: <NAME>.<part>.csv, with a header
-//   in each file. Rows: csv_row. Max rate: rate table, other messages: settings.logMaxHzDefault.
+// - Each message type -> its own CSV file in the folder of the current part: <part>/<NAME>.csv, with
+//   a header in each file. Rows: csv_row. Max rate: rate table, other messages: settings.logMaxHzDefault.
 // - Rows wait in a buffer of the message (PSRAM). The buffer goes to the file (open-append-close)
 //   when it is full or each LOG_FLUSH_PERIOD_MS.
-// - Part = all files together reach settings.logPartKb: all files go to the next part at one time.
+// - Part = all files together reach settings.logPartKb: all files go to the next part folder at one time.
 // - meta.txt (INI, session_meta.h) is written again on each new part and each LOG_META_PERIOD_MS.
 // - The time anchor (from app_task) goes to meta.txt at once when it changes.
 // - Rotation (rotation_policy.h): after each flush period and at the session start. When the used
-//   space is above settings.logQuotaPct, the oldest part of all sessions is deleted, one by one.
+//   space is above settings.logQuotaPct, the oldest part folder of all sessions is deleted, one by one.
 //   Build flag LOG_ROTATION_TEST: small parts and a small partition (config.h), to see it in minutes.
 // - Pause (COMMAND from app_task): the buffers go to the files, the session is closed, the frames
 //   are ignored, no flash writes. Resume: a new session (number from app_task), at once when the link
 //   is up, else at the next LINK_UP.
 
 #include "abstract_stream_consumer.h"
+#include "app/loop_yield.h"
 #include "config.h"
 #include "rate_limiter.h"
 #include "rotation_policy.h"
 #include "time_anchor.h"
+
+// Logger state for other tasks (web status). The logger updates it each second and after commands.
+struct SessionLoggerStatus {
+  bool ready;          // the logger started
+  bool active;         // a session is open (it is the current session)
+  bool paused;
+  uint32_t session;    // current session; after a pause: the closed session
+  uint32_t part;
+  uint32_t partKb;     // part size (settings or LOG_ROTATION_TEST)
+  uint32_t partBytes;  // bytes in the current part
+  float bytesPerSec;   // CSV bytes of the last stats period
+  uint32_t lostFrames;   // frames the logger did not read in time (since the start)
+  uint32_t writeErrors;  // since the start
+  uint64_t totalBytes;   // partition size for the quota
+};
+
+// A copy. Any task.
+SessionLoggerStatus sessionLoggerStatus();
 
 class SessionLogger : public AbstractStreamConsumer {
 public:
@@ -72,8 +91,13 @@ private:
   void rotate();
   // Fills _scan. Returns the number of session folders.
   size_t scanSessions();
-  // Deletes all files of the session folder, or only the files of one part. Returns the number deleted.
-  size_t deleteFiles(uint32_t session, bool allFiles, uint32_t part);
+  // Deletes the folder with all its files and folders. Returns the number of deleted files.
+  size_t removeFolder(const char* path, LoopYield& yield);
+  bool makePartDir(uint32_t part);
+  // Deletes the files and the folder. Not the current session. Returns false on an error.
+  bool deleteSession(uint32_t session, size_t& files);
+  void deleteAllSessions();
+  void publishStatus();
 
   // Diagnostic (long press of BOOT): the session files, meta.txt, the used space.
   void printSession();
@@ -100,5 +124,7 @@ private:
   uint32_t _lastStatsMs = 0;
   uint32_t _flushMaxUs = 0;  // max time of one file write in this stats period
   Stats _stats{};
+  float _bytesPerSec = 0;
+  uint32_t _lastStatusMs = 0;
   Stats _prev{};
 };

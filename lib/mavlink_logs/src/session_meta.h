@@ -58,3 +58,16 @@ using MetaWriteFn = bool (*)(void* ctx, const char* data, size_t len);
 
 // Writes the INI text. Returns false when write() returned false.
 bool sessionMetaWrite(const SessionMeta& meta, MetaWriteFn write, void* ctx);
+
+// The values of meta.txt that the session list needs.
+struct SessionMetaSummary {
+  uint32_t session;
+  uint32_t boot;
+  uint64_t startUs;
+  uint64_t endUs;
+  TimeAnchor anchor;  // not valid when meta.txt has no [time_anchor]
+};
+
+// Reads the INI text (not '\0'-terminated). Unknown sections and keys are skipped.
+// Returns false when [session] number is not there (not a meta.txt).
+bool sessionMetaParse(const char* text, size_t len, SessionMetaSummary& out);

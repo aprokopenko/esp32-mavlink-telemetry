@@ -4,9 +4,69 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MAVLink Telemetry</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>MAVLink Telemetry</h1>
-  <p>Web interface: not ready yet. This file comes from the www partition (pio run -t uploadfs).</p>
+  <div id="busy" hidden><span class="spinner"></span><span id="busy-text"></span></div>
+  <header>
+    <h1>MAVLink Telemetry</h1>
+    <span id="conn" class="badge">connecting…</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="card-head">
+        <h2>Status</h2>
+        <button id="pause-btn" disabled>Pause</button>
+      </div>
+      <div class="grid">
+        <div><span class="label">FC link</span><span id="st-link">–</span></div>
+        <div><span class="label">FC state</span><span id="st-fc">–</span></div>
+        <div><span class="label">Frames</span><span id="st-frames">–</span></div>
+        <div><span class="label">Log</span><span id="st-log">–</span></div>
+        <div><span class="label">Write rate</span><span id="st-rate">–</span></div>
+        <div><span class="label">Time</span><span id="st-time">–</span></div>
+      </div>
+      <div class="storage">
+        <div class="bar"><div id="bar-used"></div><div id="bar-quota"></div></div>
+        <div id="st-storage" class="muted">–</div>
+      </div>
+      <details>
+        <summary>Details</summary>
+        <div id="st-details" class="muted mono"></div>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Sessions</h2>
+        <button id="refresh-btn" class="ghost">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Session</th><th>Start</th><th>Size</th><th></th></tr>
+          </thead>
+          <tbody id="sessions"></tbody>
+        </table>
+      </div>
+      <p id="sessions-empty" class="muted" hidden>No sessions.</p>
+    </section>
+
+    <section class="card actions">
+      <button id="zip-all">Download all (ZIP)</button>
+      <button id="delete-all" class="danger">Delete all logs</button>
+      <div id="delete-all-confirm" class="confirm-box" hidden>
+        <p>The log is paused, all sessions are deleted, then the log continues in a new session
+          (if it was not paused). Type <strong>DELETE</strong> to continue.</p>
+        <input id="delete-all-input" autocomplete="off" autocapitalize="characters" placeholder="DELETE">
+        <button id="delete-all-go" class="danger" disabled>Delete all</button>
+      </div>
+      <p class="muted">The current session is not in "Download all". Pause the log to download it.
+        While a download runs, the status does not change (the device answers one request at a time).</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
 </body>
 </html>

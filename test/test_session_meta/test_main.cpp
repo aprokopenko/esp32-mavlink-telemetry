@@ -65,10 +65,12 @@ static void test_paths() {
   logSessionFile(buf, sizeof(buf), 7, LOG_META_FILE);
   TEST_ASSERT_EQUAL_STRING("/S0007/meta.txt", buf);
 
+  logPartDir(buf, sizeof(buf), 7, 1);
+  TEST_ASSERT_EQUAL_STRING("/S0007/001", buf);
   logPartFile(buf, sizeof(buf), 7, "ATTITUDE", 1);
-  TEST_ASSERT_EQUAL_STRING("/S0007/ATTITUDE.001.csv", buf);
+  TEST_ASSERT_EQUAL_STRING("/S0007/001/ATTITUDE.csv", buf);
   logPartFile(buf, sizeof(buf), 7, "ATTITUDE", 1234);
-  TEST_ASSERT_EQUAL_STRING("/S0007/ATTITUDE.1234.csv", buf);
+  TEST_ASSERT_EQUAL_STRING("/S0007/1234/ATTITUDE.csv", buf);
 }
 
 static void test_path_too_long() {
@@ -95,24 +97,24 @@ static void test_parse_session_dir() {
   TEST_ASSERT_FALSE(logParseSessionDir("S99999999999", s));  // more than uint32_t
 }
 
-static void test_parse_part_file() {
+static void test_parse_part_dir() {
   uint32_t p = 0;
-  TEST_ASSERT_TRUE(logParsePartFile("ATTITUDE.001.csv", p));
+  TEST_ASSERT_TRUE(logParsePartDir("001", p));
   TEST_ASSERT_EQUAL_UINT32(1, p);
-  TEST_ASSERT_TRUE(logParsePartFile("GLOBAL_POSITION_INT.1234.csv", p));
+  TEST_ASSERT_TRUE(logParsePartDir("1234", p));
   TEST_ASSERT_EQUAL_UINT32(1234, p);
-  TEST_ASSERT_FALSE(logParsePartFile("meta.txt", p));
-  TEST_ASSERT_FALSE(logParsePartFile("meta.tmp", p));
-  TEST_ASSERT_FALSE(logParsePartFile("ATTITUDE.csv", p));
-  TEST_ASSERT_FALSE(logParsePartFile(".001.csv", p));
-  TEST_ASSERT_FALSE(logParsePartFile("ATTITUDE..csv", p));
-  TEST_ASSERT_FALSE(logParsePartFile("ATTITUDE.0x1.csv", p));
+  TEST_ASSERT_FALSE(logParsePartDir("", p));
+  TEST_ASSERT_FALSE(logParsePartDir("meta.txt", p));
+  TEST_ASSERT_FALSE(logParsePartDir("0x1", p));
 
-  // Round trip with logPartFile (without the folder).
+  // Round trip with logPartDir and logBaseName.
   char buf[LOG_PATH_MAX];
-  logPartFile(buf, sizeof(buf), 7, "VFR_HUD", 42);
-  TEST_ASSERT_TRUE(logParsePartFile(strrchr(buf, '/') + 1, p));
+  logPartDir(buf, sizeof(buf), 7, 42);
+  TEST_ASSERT_EQUAL_STRING("042", logBaseName(buf));
+  TEST_ASSERT_TRUE(logParsePartDir(logBaseName(buf), p));
   TEST_ASSERT_EQUAL_UINT32(42, p);
+  TEST_ASSERT_EQUAL_STRING("S0007", logBaseName("/S0007"));
+  TEST_ASSERT_EQUAL_STRING("meta.txt", logBaseName("meta.txt"));
 }
 
 static void test_meta_text() {
@@ -159,15 +161,51 @@ static void test_meta_write_error_stops() {
   TEST_ASSERT_EQUAL_INT(4, w.calls);  // no calls after the first error
 }
 
+static void test_meta_parse_round_trip() {
+  SessionMeta m = exampleMeta();
+  m.anchor.offer(TimeSource::BROWSER, 1798000000000ULL, 2345678);
+  std::string text;
+  TEST_ASSERT_TRUE(sessionMetaWrite(m, appendToString, &text));
+
+  SessionMetaSummary s;
+  TEST_ASSERT_TRUE(sessionMetaParse(text.data(), text.size(), s));
+  TEST_ASSERT_EQUAL_UINT32(7, s.session);
+  TEST_ASSERT_EQUAL_UINT32(12, s.boot);
+  TEST_ASSERT_EQUAL_UINT64(1234567, s.startUs);
+  TEST_ASSERT_EQUAL_UINT64(181234567, s.endUs);
+  TEST_ASSERT_TRUE(s.anchor.source() == TimeSource::BROWSER);
+  TEST_ASSERT_EQUAL_UINT64(1798000000000ULL, s.anchor.utcMs());
+  TEST_ASSERT_EQUAL_UINT64(2345678, s.anchor.tUs());
+}
+
+static void test_meta_parse_no_anchor_and_cut() {
+  std::string text;
+  TEST_ASSERT_TRUE(sessionMetaWrite(exampleMeta(), appendToString, &text));
+  SessionMetaSummary s;
+  TEST_ASSERT_TRUE(sessionMetaParse(text.data(), text.size(), s));
+  TEST_ASSERT_FALSE(s.anchor.valid());
+
+  // CRLF, spaces, no '\n' at the end, and a key with the same name in another section.
+  const char crlf[] = "[rates]\r\nnumber = 99\r\n[session]\r\n  number=3  \r\nboot = 4";
+  TEST_ASSERT_TRUE(sessionMetaParse(crlf, sizeof(crlf) - 1, s));
+  TEST_ASSERT_EQUAL_UINT32(3, s.session);
+  TEST_ASSERT_EQUAL_UINT32(4, s.boot);
+
+  const char notMeta[] = "hello\n[parts]\n1 = 5\n";
+  TEST_ASSERT_FALSE(sessionMetaParse(notMeta, sizeof(notMeta) - 1, s));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_paths);
   RUN_TEST(test_path_too_long);
   RUN_TEST(test_path_max_is_enough);
   RUN_TEST(test_parse_session_dir);
-  RUN_TEST(test_parse_part_file);
+  RUN_TEST(test_parse_part_dir);
   RUN_TEST(test_meta_text);
   RUN_TEST(test_meta_with_anchor);
   RUN_TEST(test_meta_write_error_stops);
+  RUN_TEST(test_meta_parse_round_trip);
+  RUN_TEST(test_meta_parse_no_anchor_and_cut);
   return UNITY_END();
 }

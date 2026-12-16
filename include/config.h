@@ -125,6 +125,27 @@ constexpr uint32_t LOG_TEST_TOTAL_KB = 768;
 #endif
 
 // ---------------------------------------------------------------------------
+// WiFi AP and web server (http://192.168.4.1)
+// ---------------------------------------------------------------------------
+constexpr const char* WIFI_AP_SSID_PREFIX = "MavTelem-";  // + the last 2 bytes of the MAC
+constexpr const char* WIFI_AP_PASSWORD = "mavtelem";      // WPA2: 8 characters or more
+constexpr uint8_t WIFI_AP_CHANNEL = 6;
+constexpr uint8_t WIFI_AP_MAX_CLIENTS = 4;
+
+// Lower priority than the handlers task on the same core: the logger comes first.
+constexpr uint32_t WEB_TASK_STACK = 8192;
+constexpr uint8_t WEB_TASK_PRIO = 2;
+constexpr uint8_t WEB_TASK_CORE = 0;
+// Size of one HTTP chunk (file data, ZIP, JSON).
+constexpr size_t WEB_CHUNK_SIZE = 4096;
+// Files in one ZIP (central directory in PSRAM, ~80 bytes each).
+constexpr size_t WEB_ZIP_FILES_MAX = 4096;
+// Long flash loops (folder lists, ZIP, deletes) sleep 1 tick after this number of files (task watchdog).
+constexpr uint32_t FLASH_LOOP_YIELD_EVERY = 4;
+// Session list: the first bytes of meta.txt that are read ([session] and [time_anchor] are at the top).
+constexpr size_t WEB_META_READ_MAX = 1024;
+
+// ---------------------------------------------------------------------------
 // Other pins
 // ---------------------------------------------------------------------------
 constexpr uint8_t BOOT_BUTTON_PIN = 0;

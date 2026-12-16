@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <inttypes.h>
 
+#include "app/rtos_lock.h"
 #include "config.h"
 #include "fc_state_monitor.h"
 #include "mav_encoder.h"
@@ -32,6 +33,25 @@ struct TxStats {
   uint32_t write_short;  // the link took fewer bytes than the frame (UART TX buffer full)
 };
 TxStats s_tx{};
+
+RtosLock s_statusLock;
+FcLinkStatus s_status{};
+
+// Each second: rates from the difference of two snapshots.
+void publishStatus(ByteLink& link, const ParserStats& now, const ParserStats& prev, uint32_t periodMs) {
+  const float s = float(periodMs) / 1000.0f;
+  FcLinkStatus st{};
+  st.bytesPerSec = float(now.bytes - prev.bytes) / s;
+  st.framesPerSec = float(now.frames - prev.frames) / s;
+  st.frames = now.frames;
+  st.seqLost = now.seq_lost;
+  st.crcErrors = now.crc_errors;
+  st.rxOverflows = link.rxOverflows();
+  st.v1Ignored = now.v1_ignored;
+  s_statusLock.lock();
+  s_status = st;
+  s_statusLock.unlock();
+}
 
 // Prints the counters of the last period (difference of two snapshots).
 // The stream writer does not lose frames: each reader counts its own lost frames.
@@ -111,6 +131,8 @@ void fcLinkTask(void* arg) {
   ParserStats prev{};
   TxStats txPrev{};
   uint32_t rxOverflowsPrev = 0;
+  ParserStats statusPrev{};
+  uint32_t lastStatusMs = millis();
   uint32_t lastReportMs = millis();
   uint32_t lastHeartbeatMs = millis() - MAV_HEARTBEAT_PERIOD_MS;  // first HEARTBEAT at once
 
@@ -147,6 +169,12 @@ void fcLinkTask(void* arg) {
     if (requester.takeFinished()) reportStreamRequests(requester);
     while (tx->pop(out)) send(*link, out);
 
+    if (nowMs - lastStatusMs >= 1000) {
+      const ParserStats& st = s_parser.stats();
+      publishStatus(*link, st, statusPrev, nowMs - lastStatusMs);
+      statusPrev = st;
+      lastStatusMs = nowMs;
+    }
     if (nowMs - lastReportMs >= FC_LINK_REPORT_MS) {
       const ParserStats& st = s_parser.stats();
       const uint32_t rxOverflows = link->rxOverflows();
@@ -161,8 +189,16 @@ void fcLinkTask(void* arg) {
 
 }  // namespace
 
+FcLinkStatus fcLinkStatus() {
+  s_statusLock.lock();
+  const FcLinkStatus copy = s_status;
+  s_statusLock.unlock();
+  return copy;
+}
+
 bool fcLinkTaskStart(ByteLink& link, FrameStream& frames, TelemetryStore& store, TxQueue& tx,
                     const StreamRateSource& rates, EventBus& events) {
+  if (!s_statusLock.begin()) return false;
   s_args = { &link, &frames, &store, &tx, &rates, &events };
   const BaseType_t status = xTaskCreatePinnedToCore(
     fcLinkTask,

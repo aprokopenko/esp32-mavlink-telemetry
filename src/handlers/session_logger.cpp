@@ -5,6 +5,8 @@
 #include <inttypes.h>
 
 #include "app/app_task.h"
+#include "app/loop_yield.h"
+#include "app/rtos_lock.h"
 #include "csv_row.h"
 #include "log_paths.h"
 #include "msg_meta.h"
@@ -21,6 +23,9 @@ bool writeToFile(void* ctx, const char* data, size_t len) {
   return f->write(reinterpret_cast<const uint8_t*>(data), len) == len;
 }
 
+RtosLock s_statusLock;
+SessionLoggerStatus s_status{};
+
 #if defined(LOG_ROTATION_TEST)
 constexpr uint32_t PART_KB_OVERRIDE = LOG_TEST_PART_KB;
 #else
@@ -29,7 +34,35 @@ constexpr uint32_t PART_KB_OVERRIDE = 0;
 
 }  // namespace
 
+SessionLoggerStatus sessionLoggerStatus() {
+  SessionLoggerStatus copy{};
+  if (!s_status.ready) return copy;  // set once, before other tasks can see the logger
+  s_statusLock.lock();
+  copy = s_status;
+  s_statusLock.unlock();
+  return copy;
+}
+
+void SessionLogger::publishStatus() {
+  SessionLoggerStatus st{};
+  st.ready = true;
+  st.active = _active;
+  st.paused = _paused;
+  st.session = _session;
+  st.part = _part;
+  st.partKb = _partKb;
+  st.partBytes = static_cast<uint32_t>(_partBytes);
+  st.bytesPerSec = _active ? _bytesPerSec : 0.0f;
+  st.lostFrames = static_cast<uint32_t>(lost());
+  st.writeErrors = _stats.writeErrors;
+  st.totalBytes = totalBytes();
+  s_statusLock.lock();
+  s_status = st;
+  s_statusLock.unlock();
+}
+
 bool SessionLogger::onBegin() {
+  if (!s_statusLock.begin()) return false;
   _files = static_cast<MsgFile*>(
     heap_caps_calloc(LOG_MSG_FILES_MAX, sizeof(MsgFile), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   char* bufs = static_cast<char*>(
@@ -48,6 +81,7 @@ bool SessionLogger::onBegin() {
   _partKb = PART_KB_OVERRIDE != 0 ? PART_KB_OVERRIDE : _ctx.settings.logPartKb;
   _partLimit = uint64_t(_partKb) * 1024;
   _session = _ctx.counters.session;
+  publishStatus();
   if (PART_KB_OVERRIDE != 0) {
     log_w("%s: ROTATION TEST build: part %" PRIu32 " KB, partition taken as %" PRIu32 " KB", name(), _partKb,
           uint32_t(totalBytes() / 1024));
@@ -100,6 +134,10 @@ void SessionLogger::onPoll(uint32_t now_ms) {
     printStats(now_ms);
     _lastStatsMs = now_ms;
   }
+  if (now_ms - _lastStatusMs >= 1000) {
+    publishStatus();
+    _lastStatusMs = now_ms;
+  }
 }
 
 void SessionLogger::takeEvents() {
@@ -107,8 +145,11 @@ void SessionLogger::takeEvents() {
   bool timeChanged = false;
   while (_ctx.deviceEvents->wait(ev, 0)) {
     if (ev.type == DeviceEventType::LINK_UP && !_active && !_paused) startSession(ev.t_us);
-    if (ev.type == DeviceEventType::FC_TIME) timeChanged = true;
-    if (ev.type == DeviceEventType::COMMAND) onCommand(ev);
+    if (ev.type == DeviceEventType::FC_TIME || ev.type == DeviceEventType::BROWSER_TIME) timeChanged = true;
+    if (ev.type == DeviceEventType::COMMAND) {
+      onCommand(ev);
+      publishStatus();
+    }
   }
   // app_task owns the anchor (it chooses between the sources). It applied the event before it gave
   // the event to the logger, so the state has the new anchor now.
@@ -149,6 +190,23 @@ void SessionLogger::onCommand(const DeviceEvent& ev) {
     case DeviceCommand::LOG_PRINT_FILES:
       printSession();
       break;
+    case DeviceCommand::LOG_DELETE_SESSION: {
+      const uint32_t session = ev.data.command.session;
+      if (_active && session == _session) {
+        log_w("%s: S%04" PRIu32 " is the current session: not deleted", name(), session);
+        break;
+      }
+      size_t files = 0;
+      const int64_t t0 = esp_timer_get_time();
+      if (deleteSession(session, files)) {
+        log_i("%s: deleted S%04" PRIu32 " (%u files), %u ms", name(), session, unsigned(files),
+              unsigned((esp_timer_get_time() - t0) / 1000));
+      }
+      break;
+    }
+    case DeviceCommand::LOG_DELETE_ALL:
+      deleteAllSessions();
+      break;
     case DeviceCommand::LOG_PAUSE_TOGGLE:
       break;  // app_task changes it to LOG_PAUSE / LOG_RESUME
   }
@@ -166,6 +224,10 @@ void SessionLogger::startSession(uint64_t t_us) {
   logSessionDir(dir, sizeof(dir), _session);
   if (!_ctx.logs->exists(dir) && !_ctx.logs->mkdir(dir)) {
     log_e("%s: cannot make %s, no log", name(), dir);
+    return;
+  }
+  if (!makePartDir(1)) {
+    log_e("%s: no log", name());
     return;
   }
   _active = true;
@@ -255,6 +317,7 @@ void SessionLogger::flushAll() {
 
 void SessionLogger::nextPart(uint64_t t_us) {
   flushAll();  // the rest goes to the old part
+  makePartDir(_part + 1);  // on an error the rows are lost (write errors), the next part tries again
   _part++;
   _partBytes = 0;
   if (_part <= LOG_META_PARTS_MAX) _partStartUs[_part - 1] = t_us;
@@ -262,6 +325,15 @@ void SessionLogger::nextPart(uint64_t t_us) {
   log_i("%s: part %" PRIu32 " started", name(), _part);
   writeMeta();
   _lastMetaMs = millis();
+}
+
+bool SessionLogger::makePartDir(uint32_t part) {
+  char dir[LOG_PATH_MAX];
+  logPartDir(dir, sizeof(dir), _session, part);
+  if (_ctx.logs->exists(dir) || _ctx.logs->mkdir(dir)) return true;
+  _stats.writeErrors++;
+  log_e("%s: cannot make %s", name(), dir);
+  return false;
 }
 
 bool SessionLogger::writeMeta() {
@@ -327,6 +399,7 @@ void SessionLogger::printStats(uint32_t now_ms) {
           uint32_t(_fileCount), flushes, double(avgUs) / 1000.0, double(_flushMaxUs) / 1000.0,
           (unsigned long long)lost(), a.noFile, a.writeErrors);
   }
+  _bytesPerSec = float(a.bytes - b.bytes) / s;
   _prev = _stats;
   _flushMaxUs = 0;
 }
@@ -345,11 +418,20 @@ void SessionLogger::printSession() {
   logSessionDir(dir, sizeof(dir), _session);
   Serial.printf("--- %s ---\n", dir);
   fs::File d = _ctx.logs->open(dir);
-  for (fs::File f = d.openNextFile(); f; f = d.openNextFile()) {
+  bool isDir = false;
+  for (String s = d ? d.getNextFileName(&isDir) : String(); s.length() > 0; s = d.getNextFileName(&isDir)) {
+    Serial.printf("  %s%s\n", logBaseName(s.c_str()), isDir ? "/" : "");
+  }
+  if (d) d.close();
+
+  logPartDir(dir, sizeof(dir), _session, _part);
+  Serial.printf("--- %s (current part) ---\n", dir);
+  d = _ctx.logs->open(dir);
+  for (fs::File f = d ? d.openNextFile() : fs::File(); f; f = d.openNextFile()) {
     Serial.printf("%8u  %s\n", unsigned(f.size()), f.name());
     f.close();
   }
-  d.close();
+  if (d) d.close();
 
   char path[LOG_PATH_MAX];
   logSessionFile(path, sizeof(path), _session, LOG_META_FILE);
@@ -396,15 +478,14 @@ void SessionLogger::rotate() {
 
     const int64_t t0 = esp_timer_get_time();
     const bool wholeSession = a.kind == RotationAction::DELETE_SESSION;
-    const size_t files = deleteFiles(a.session, wholeSession, a.part);
+    size_t files = 0;
     if (wholeSession) {
+      if (!deleteSession(a.session, files)) return;
+    } else {
       char dir[LOG_PATH_MAX];
-      logSessionDir(dir, sizeof(dir), a.session);
-      if (!_ctx.logs->rmdir(dir)) {
-        _stats.writeErrors++;
-        log_e("%s: rotation: cannot remove %s", name(), dir);
-        return;
-      }
+      logPartDir(dir, sizeof(dir), a.session, a.part);
+      LoopYield yield(FLASH_LOOP_YIELD_EVERY);
+      files = removeFolder(dir, yield);
     }
     const uint32_t ms = uint32_t((esp_timer_get_time() - t0) / 1000);
     if (wholeSession) {
@@ -415,60 +496,105 @@ void SessionLogger::rotate() {
             unsigned(a.part), unsigned(files), unsigned(ms), unsigned(in.usedBytes / 1024),
             unsigned(_ctx.logs->usedBytes() / 1024));
     }
-    if (files == 0 && !wholeSession) return;  // nothing changed: do not try the same part again
+    if (!wholeSession) {
+      char dir[LOG_PATH_MAX];
+      logPartDir(dir, sizeof(dir), a.session, a.part);
+      if (_ctx.logs->exists(dir)) return;  // not deleted: do not try the same part again
+    }
   }
+}
+
+bool SessionLogger::deleteSession(uint32_t session, size_t& files) {
+  char dir[LOG_PATH_MAX];
+  logSessionDir(dir, sizeof(dir), session);
+  if (!_ctx.logs->exists(dir)) {
+    log_w("%s: %s not found", name(), dir);
+    return false;
+  }
+  LoopYield yield(FLASH_LOOP_YIELD_EVERY);
+  files = removeFolder(dir, yield);
+  return !_ctx.logs->exists(dir);
+}
+
+void SessionLogger::deleteAllSessions() {
+  const int64_t t0 = esp_timer_get_time();
+  const uint64_t usedBefore = _ctx.logs->usedBytes();
+  size_t sessions = 0;
+  size_t files = 0;
+  // A scan sees up to LOG_ROTATION_SESSIONS_MAX folders: scan again until nothing is deleted.
+  for (;;) {
+    const size_t count = scanSessions();
+    size_t deleted = 0;
+    for (size_t i = 0; i < count; ++i) {
+      if (_active && _scan[i].session == _session) continue;  // app_task pauses first: not a real case
+      size_t n = 0;
+      if (deleteSession(_scan[i].session, n)) {
+        deleted++;
+        files += n;
+      }
+    }
+    sessions += deleted;
+    if (deleted == 0) break;
+  }
+  log_i("%s: deleted all: %u sessions, %u files, %u ms, used %u -> %u KB", name(), unsigned(sessions),
+        unsigned(files), unsigned((esp_timer_get_time() - t0) / 1000), unsigned(usedBefore / 1024),
+        unsigned(_ctx.logs->usedBytes() / 1024));
 }
 
 size_t SessionLogger::scanSessions() {
   size_t count = 0;
   fs::File root = _ctx.logs->open("/");
   if (!root) return 0;
-  // LittleFS gives the names in sorted order: when there are too many folders, the newest are not seen.
-  for (fs::File d = root.openNextFile(); d && count < LOG_ROTATION_SESSIONS_MAX; d = root.openNextFile()) {
+  LoopYield yield(FLASH_LOOP_YIELD_EVERY);
+  // Names only (readdir), no file is opened. LittleFS gives the names in sorted order: when there
+  // are too many folders, the newest are not seen.
+  bool isDir = false;
+  for (String s = root.getNextFileName(&isDir); s.length() > 0 && count < LOG_ROTATION_SESSIONS_MAX;
+       s = root.getNextFileName(&isDir)) {
     uint32_t session = 0;
-    if (d.isDirectory() && logParseSessionDir(d.name(), session)) {
-      SessionParts sp{session, 0, 0};
-      for (fs::File f = d.openNextFile(); f; f = d.openNextFile()) {
-        uint32_t part = 0;
-        if (!f.isDirectory() && logParsePartFile(f.name(), part)) {
-          if (sp.partCount == 0 || part < sp.oldestPart) sp.oldestPart = static_cast<uint16_t>(part);
-          if (sp.partCount < UINT16_MAX) sp.partCount++;  // number of part files: only 0 / not 0 is used
-        }
-        f.close();
+    if (!isDir || !logParseSessionDir(logBaseName(s.c_str()), session)) continue;
+    SessionParts sp{session, 0, 0};
+    fs::File d = _ctx.logs->open(s);
+    bool partIsDir = false;
+    for (String p = d ? d.getNextFileName(&partIsDir) : String(); p.length() > 0; p = d.getNextFileName(&partIsDir)) {
+      yield.step();
+      uint32_t part = 0;
+      if (partIsDir && logParsePartDir(logBaseName(p.c_str()), part)) {
+        if (sp.partCount == 0 || part < sp.oldestPart) sp.oldestPart = static_cast<uint16_t>(part);
+        if (sp.partCount < UINT16_MAX) sp.partCount++;
       }
-      _scan[count++] = sp;
     }
-    d.close();
+    if (d) d.close();
+    _scan[count++] = sp;
   }
   root.close();
   return count;
 }
 
-size_t SessionLogger::deleteFiles(uint32_t session, bool allFiles, uint32_t part) {
-  char dir[LOG_PATH_MAX];
-  logSessionDir(dir, sizeof(dir), session);
-  size_t deleted = 0;
-  // One file per folder listing: a remove during the listing can make the listing skip a file.
+size_t SessionLogger::removeFolder(const char* path, LoopYield& yield) {
+  size_t files = 0;
+  // Always the first name of a new listing: a remove during a listing can make it skip a name.
   for (;;) {
-    char path[LOG_PATH_MAX];
-    bool found = false;
-    fs::File d = _ctx.logs->open(dir);
-    if (!d || !d.isDirectory()) return deleted;
-    for (fs::File f = d.openNextFile(); f; f = d.openNextFile()) {
-      uint32_t filePart = 0;
-      const bool match = !f.isDirectory() &&
-                         (allFiles || (logParsePartFile(f.name(), filePart) && filePart == part));
-      if (match && logSessionFile(path, sizeof(path), session, f.name()) > 0) found = true;
-      f.close();
-      if (found) break;
-    }
+    yield.step();
+    fs::File d = _ctx.logs->open(path);
+    if (!d || !d.isDirectory()) return files;
+    bool isDir = false;
+    const String child = d.getNextFileName(&isDir);
     d.close();
-    if (!found) return deleted;
-    if (!_ctx.logs->remove(path)) {
+    if (child.length() == 0) break;
+    if (isDir) {
+      files += removeFolder(child.c_str(), yield);
+    } else if (_ctx.logs->remove(child)) {
+      files++;
+    } else {
       _stats.writeErrors++;
-      log_e("%s: rotation: cannot remove %s", name(), path);
-      return deleted;
+      log_e("%s: cannot remove %s", name(), child.c_str());
+      return files;
     }
-    deleted++;
   }
+  if (!_ctx.logs->rmdir(path)) {
+    _stats.writeErrors++;
+    log_e("%s: cannot remove %s", name(), path);
+  }
+  return files;
 }
