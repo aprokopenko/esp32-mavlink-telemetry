@@ -76,8 +76,6 @@ constexpr float LOG_MAX_HZ_DEFAULT = 5.0f;
 constexpr uint32_t LOG_PART_KB_DEFAULT = 1024;
 // Rotation deletes the oldest part when the log partition is used above this.
 constexpr uint32_t LOG_QUOTA_PCT_DEFAULT = 90;
-// Prototype: the message table to Serial.
-constexpr uint32_t PROTO_STATUS_PERIOD_MS = 5000;
 
 // ---------------------------------------------------------------------------
 // Tasks: stack (bytes), priority, core
@@ -100,6 +98,16 @@ constexpr uint8_t HANDLERS_TASK_CORE = 0;
 constexpr uint32_t HANDLERS_TASK_PERIOD_MS = 10;
 // Buffered CSV lines go to the file this often (open-append-close). Power loss loses not more than this.
 constexpr uint32_t LOG_FLUSH_PERIOD_MS = 2000;
+// Session logger: one buffer for each message type (PSRAM). A full buffer goes to the file at once.
+constexpr size_t LOG_MSG_BUFFER_SIZE = 8192;
+// Message types in one session. Frames of more types are not logged (counted).
+constexpr size_t LOG_MSG_FILES_MAX = 64;
+// meta.txt: end_t_us is written again this often (and on each change).
+constexpr uint32_t LOG_META_PERIOD_MS = 30000;
+// Parts listed in meta.txt (PSRAM, 8 bytes each). More parts are logged, but not listed.
+constexpr size_t LOG_META_PARTS_MAX = 1000;
+// Logger statistics to Serial.
+constexpr uint32_t LOG_STATS_PERIOD_MS = 10000;
 
 // ---------------------------------------------------------------------------
 // Other pins

@@ -10,6 +10,7 @@
 namespace {
 
 EventBus* s_bus = nullptr;
+EventBus* s_loggerEvents = nullptr;
 DeviceState s_state{};
 // The writer (app_task) changes s_state under the lock; readers copy it under the lock.
 RtosLock s_stateLock;
@@ -56,7 +57,6 @@ bool apply(const DeviceEvent& ev) {
   return false;
 }
 
-// TODO(stage 4): the event logger writes the same to events.csv.
 void print(const DeviceEvent& ev, bool anchorChanged) {
   const double t_s = double(ev.t_us) / 1e6;
   const char* name = deviceEventTypeName(ev.type);
@@ -96,6 +96,7 @@ void print(const DeviceEvent& ev, bool anchorChanged) {
 void appTask(void*) {
   DeviceEvent ev;
   uint32_t lastDrops = 0;
+  uint32_t lastLoggerDrops = 0;
   for (;;) {
     if (!s_bus->wait(ev, APP_TASK_WAIT_MS)) continue;
 
@@ -103,20 +104,27 @@ void appTask(void*) {
     const bool anchorChanged = apply(ev);
     s_stateLock.unlock();
     print(ev, anchorChanged);
+    s_loggerEvents->post(ev);
 
     const uint32_t drops = s_bus->drops();
     if (drops != lastDrops) {
       log_w("event bus: %" PRIu32 " events dropped (queue full)", drops - lastDrops);
       lastDrops = drops;
     }
+    const uint32_t loggerDrops = s_loggerEvents->drops();
+    if (loggerDrops != lastLoggerDrops) {
+      log_w("logger events: %" PRIu32 " events dropped (queue full)", loggerDrops - lastLoggerDrops);
+      lastLoggerDrops = loggerDrops;
+    }
   }
 }
 
 }  // namespace
 
-bool appTaskStart(EventBus& bus, const Settings& settings, const StartCounters& counters) {
+bool appTaskStart(EventBus& bus, const Settings& settings, const StartCounters& counters, EventBus& loggerEvents) {
   if (!s_stateLock.begin()) return false;
   s_bus = &bus;
+  s_loggerEvents = &loggerEvents;
   s_state.settings = settings;
   s_state.counters = counters;
   const BaseType_t status =

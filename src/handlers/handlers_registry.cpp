@@ -1,16 +1,13 @@
 #include "handlers_registry.h"
 
-#include "handlers/attitude_csv_consumer.h"
-#include "handlers/stream_stats_consumer.h"
+#include "handlers/session_logger.h"
 
 namespace {
 
-AttitudeCsvConsumer s_attitudeCsv;
-StreamStatsConsumer s_streamStats;
+SessionLogger s_sessionLogger;
 
 TelemetryHandler* const HANDLERS[] = {
-    &s_attitudeCsv,
-    &s_streamStats,
+    &s_sessionLogger,
 };
 
 static_assert(sizeof(HANDLERS) / sizeof(HANDLERS[0]) <= HANDLERS_MAX, "too many handlers: increase HANDLERS_MAX");

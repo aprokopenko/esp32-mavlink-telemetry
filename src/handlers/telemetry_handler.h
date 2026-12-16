@@ -8,6 +8,8 @@
 #include <FS.h>
 #include <stdint.h>
 
+#include "app/event_bus.h"
+#include "app/settings.h"
 #include "link/frame_stream.h"
 #include "stream_rate_source.h"
 #include "telemetry_store.h"
@@ -18,6 +20,9 @@ struct HandlerContext {
   fs::FS* logs;                 // log partition, paths start at "/" (for example "/proto/ATTITUDE.csv")
   const TelemetryStore* store;  // snapshot: last frame and rate of each message, read only
   const StreamRateSource* rates;  // rate table: max rate of each message in the log
+  Settings settings;              // read at start
+  StartCounters counters;         // boot and session numbers of this start
+  EventBus* deviceEvents;         // events from app_task (after it applied them); session logger only
 };
 
 class TelemetryHandler {
